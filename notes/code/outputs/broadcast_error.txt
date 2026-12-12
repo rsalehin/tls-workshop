@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "examples/buggy/broadcast_error.py", line 14, in <module>
+    out = p_cube * np.exp(-2j * rm_map * lambda_sq)
+                          ~~~~~~~~~~~~~^~~~~~~~~~~
+ValueError: operands could not be broadcast together with shapes (32,64) (300,) 

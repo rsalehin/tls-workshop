@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tls-workshop"
+version = "1.0.0.dev0"
+description = "RM-synthesis teaching pipeline for the workshop AI-assisted Coding in Scientific Software Development"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Rafiqus Salehin" }]
+dependencies = ["numpy>=2.0", "astropy>=6.0", "matplotlib>=3.8"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "hypothesis>=6"]
+
+[tool.setuptools]
+packages = ["rmpipe"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: statistical tests with many realisations"]
+
+[tool.black]
+line-length = 79
+
+[tool.ruff]
+line-length = 79
+extend-exclude = ["notes/code"]

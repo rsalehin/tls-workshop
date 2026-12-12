@@ -1,0 +1,38 @@
+% Lecture notes: AI-assisted Coding in Scientific Software Development
+% Compile with XeLaTeX (latexmk reads latexmkrc). Run notes/sync_code.py first.
+\documentclass[11pt,a4paper,twoside,openany]{report}
+\usepackage{style/tls-notes}
+
+\begin{document}
+
+% ---------------- title page ----------------
+\begin{titlepage}
+  \thispagestyle{empty}\raggedright\parindent=0pt
+  \noindent\includegraphics[height=24mm]{assets/tls-logo.png}\par
+  \vspace*{50mm}
+  {\headingfont\fontsize{30}{36}\selectfont\color{tlsnavy}
+   AI-assisted Coding in\\ Scientific Software Development\par}
+  \vspace{8mm}{\color{tlsochre}\rule{32mm}{1.4pt}}\par\vspace{8mm}
+  {\large\color{tlsmuted}Lecture notes\par}
+  \vspace{2mm}
+  {\color{tlsmuted}Specification, verification and review of AI-generated code,
+   illustrated with RM synthesis of radio polarisation data\par}
+  \vfill
+  {\small\color{tlsmuted}
+   Sample for review: Chapter 4 only.\par\vspace{2mm}
+   Code: \texttt{github.com/rsalehin/tls-workshop}, release v1.0 (in preparation).\par
+   Text and figures: CC BY 4.0. Code: MIT licence.\par}
+\end{titlepage}
+
+\setcounter{chapter}{3}
+\input{chapters/ch04-debugging}
+
+% References (Appendix G in the full notes)
+\renewcommand{\bibname}{References}
+\begin{thebibliography}{9}
+\bibitem[Brentjens \& de Bruyn(2005)]{Brentjens2005}
+Brentjens, M.~A., \& de Bruyn, A.~G. 2005, Faraday rotation measure synthesis, Astronomy \& Astrophysics, 441, 1217.
+\end{thebibliography}
+
+
+\end{document}

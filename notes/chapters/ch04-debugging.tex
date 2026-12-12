@@ -1,0 +1,269 @@
+\chapter{Understanding and debugging code}
+\label{ch:debugging}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item distinguish errors that stop a program from errors that produce a wrong number, and explain why AI tools help with the first kind far more reliably than with the second;
+  \item apply a four-step method (reproduce, reduce, hypothesise, test) in which the AI tool proposes causes and the scientist decides between them;
+  \item recognise the four classes of silent error that are typical of array-based scientific code: array shapes, physical units, missing values and floating-point arithmetic;
+  \item explain why code that violates a physical convention cannot be identified by reading it, and name the kind of test that identifies it.
+\end{enumerate}
+\end{objectives}
+
+Every example in this chapter comes from the directory \repo{examples/buggy} of the workshop repository. It contains eight short functions, each a plausible version of one step of the RM-synthesis pipeline, and each containing exactly one error. Some of them are errors that a language model produces when a prompt leaves a convention open (Chapter~2); others are errors that people make in the same situations. The script \repo{demo_symptoms.py} runs all eight on a simulated Faraday-thin source with rotation measure \qty{+123.4}{\radian\per\metre\squared} and intrinsic angle \qty{0.3}{\radian}, observed in 300 channels between \qty{1}{\giga\hertz} and \qty{2}{\giga\hertz}, and prints what a user of each function would see:
+
+\outputfile{demo_symptoms}{Output of python examples/buggy/demo\_symptoms.py}
+
+Only the first line reports an error. The other seven functions return numbers, and most of these numbers lie in a plausible range. This observation organises the whole chapter.
+
+% ------------------------------------------------------------------
+\section{Loud and silent errors}
+\label{sec:loud-silent}
+
+An error is \emph{loud} when the program stops and reports it: Python raises an exception and prints a traceback, a record of the function calls that led to the failing line. An error is \emph{silent} when the program completes and returns a wrong result. The distinction matters more with AI tools than without them, for two reasons.
+
+The first reason is what the AI tool receives. A loud error comes with its own description. The traceback names the exception type, the failing line and the call path, and the error message usually names the incompatible values. Given this text and the code, a language model has most of the information needed for a diagnosis, and current models diagnose common Python and NumPy exceptions well. A silent error comes with no description at all. The only evidence that something is wrong is a comparison between the result and an expectation, and that comparison exists only if the scientist has designed it.
+
+The second reason is volume. An AI tool produces code faster than a person can read it carefully. Loud errors announce themselves however much code there is, but silent errors accumulate in proportion to the amount of unverified code. A workflow that relies on the program failing visibly therefore becomes less safe as code generation becomes faster.
+
+\Cref{tab:bugs} lists the eight planted errors by class. Only one of them is loud, and even that one becomes silent for a particular array shape (\cref{sec:shapes}).
+
+\begin{table}[htb]
+\centering\footnotesize
+\caption{The planted errors in \texttt{examples/buggy/bugs.py}. The values in the last column are the output above.}
+\label{tab:bugs}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{39mm}>{\raggedright\arraybackslash}p{22mm}l>{\raggedright\arraybackslash}X@{}}
+\toprule
+& Function & Class & Type & Observed result \\
+\midrule
+B1 & \texttt{derotate\_cube\_bug} & array shape & loud\textsuperscript{a} & \texttt{ValueError} \\
+B2 & \texttt{lambda\_sq\_bug} & unit & silent & $\lsq = \qty{4.6e10}{\metre\squared}$ instead of \qty{0.046}{\metre\squared} \\
+B3 & \texttt{rmsynth\_bug\_lambda} & physics & silent & peak at \qty{53.7}{\radian\per\metre\squared} instead of \qty{123.4}{\radian\per\metre\squared} \\
+B4 & \texttt{rmsynth\_bug\_nan} & missing value & silent & every FDF value NaN; peak reported at \qty{-1000}{\radian\per\metre\squared} \\
+B5 & \texttt{rmsynth\_bug\_sign} & convention & silent & peak at \qty{-123.4}{\radian\per\metre\squared} \\
+B6 & \texttt{angle\_bug} & convention & silent & \qty{-0.05}{\radian} instead of \qty{1.52}{\radian} \\
+B7 & \texttt{intrinsic\_angle\_bug} & convention & silent & $\chi_0 = \qty{-0.43}{\radian}$ instead of \qty{0.30}{\radian} \\
+B8 & \texttt{noise\_sigma\_bug} & floating point & silent & $\sigma = 2.83$ instead of $1.00$ \\
+\bottomrule
+\end{tabularx}
+\par\smallskip\raggedright\footnotesize\textsuperscript{a}\,Silent when the number of pixels along the x-axis equals the number of channels.
+\end{table}
+
+% ------------------------------------------------------------------
+\section{A method for debugging with AI tools}
+\label{sec:method}
+
+Asking an AI tool to ``fix this'' is the most common way to use it for debugging, and it is the least reliable. A request for a fix asks the model for a change after which the symptom disappears. The model can satisfy that request without finding the cause. If an FDF contains NaN values, wrapping the result in \texttt{np.nan\_to\_num} removes the symptom, replaces every NaN by zero, and leaves the pipeline reporting a zero-signal detection wherever data were flagged. The result looks repaired and is wrong in a new way.
+
+\Cref{fig:debug-method} shows a method that gives the AI tool a narrower and more useful role. It has six steps, and the AI tool contributes to two of them.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-4-1-debugging-method.pdf}
+  \caption{Debugging with an AI tool. The tool proposes ranked causes and, once the cause is established, a small change. Reproducing, reducing, testing hypotheses and protecting the fix remain the scientist's work.}
+  \label{fig:debug-method}
+\end{figure}
+
+\emph{Reproduce} means making the error happen on demand. The input is fixed, any random numbers are drawn from a generator with a fixed seed, and the command that shows the error is written down. An error that cannot be reproduced cannot be shown to be fixed.
+
+\emph{Reduce} means removing everything that is not needed to produce the error, until a few lines remain. The file \repo{examples/buggy/broadcast_error.py} (\cref{sec:runtime}) is such a reduction: it contains no FITS file and no pipeline, only three arrays and the expression that fails. Reduction has three effects. It localises the error, which is half of the diagnosis. It gives the AI tool a complete, runnable example instead of a fragment of a large program. And it limits what is sent to an external service to synthetic arrays rather than research data (Section~8.5).
+
+\emph{Hypothesise} is the first step in which the AI tool contributes. The request is for possible causes, ranked by likelihood, each with an experiment that would confirm or exclude it. \emph{Test} means running those experiments, one hypothesis at a time; a rejected hypothesis returns the process to the list. \emph{Fix} is the second step in which the AI tool can contribute, now with the cause known, so that the requested change can be small and its effect can be stated precisely. \emph{Protect} means adding a test that fails on the erroneous version and passes on the corrected one, so that the same error cannot return unnoticed (Section~5.6).
+
+% ------------------------------------------------------------------
+\section{Syntax and runtime errors}
+\label{sec:runtime}
+
+A syntax error prevents Python from reading the file at all; a runtime error occurs while the program executes. Both are loud. The reduced example for bug~B1 produces this traceback:
+
+\codefile{examples/buggy/broadcast_error.py}{examples/buggy/broadcast\_error.py}
+\outputfile{broadcast_error}{Output of python examples/buggy/broadcast\_error.py}
+
+A traceback is read from the bottom. The last line gives the exception type and message: two arrays with shapes \texttt{(32,64)} and \texttt{(300,)} could not be combined. The lines above it give the location, here line~13, and Python marks the failing operation with carets: the product \texttt{rm\_map * lambda\_sq}. In a longer program, the earlier entries of the traceback show which function called which, and the first entry that lies in one's own code is usually the place to start.
+
+For a runtime error, a useful prompt supplies four things: the complete reduced example, the full traceback rather than only its last line, the versions of the libraries involved, and a request for explanation before code. The repository's template for this situation is \repo{prompts/04-debugging/traceback-diagnosis.md}; applied to bug~B1, it reads:
+
+\begin{prompt}{traceback diagnosis}
+I get the following error when running a minimal example. Do not rewrite the code yet.
+
+Code (complete and runnable):
+<contents of examples/buggy/broadcast_error.py>
+
+Full traceback:
+<the traceback above>
+
+Environment: Python 3.13, NumPy 2.5.
+
+1. Explain what the error message means for these specific arrays, stating the shape of each array involved.
+2. List the possible causes, most likely first.
+3. For the most likely cause, propose the smallest change and state what the corrected expression computes, axis by axis.
+\end{prompt}
+
+The third request deserves attention. Several changes make this error disappear, and they do not compute the same thing. Rewriting the product as \texttt{rm\_map[..., None] * lambda\_sq} also runs, but it produces an array of shape \texttt{(32, 64, 300)} with the frequency axis last, which no other part of the pipeline expects. Asking the tool to state what the corrected expression computes, axis by axis, turns this ambiguity into something that can be checked.
+
+% ------------------------------------------------------------------
+\section{Array shapes and broadcasting}
+\label{sec:shapes}
+
+Broadcasting is the set of rules by which NumPy combines arrays of different shapes in an element-wise operation. The shapes are compared from the last axis backwards. Two lengths are compatible if they are equal or if one of them is~1, and an array with fewer axes is treated as if it had additional axes of length~1 at the front. A cube of shape \texttt{(300, 32, 64)} multiplied by an array of shape \texttt{(300,)} is therefore compared axis by axis from the right: the 300 values are matched against the 64 pixels of the x-axis, not against the 300 frequency channels (\cref{fig:broadcasting}).
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figures/fig-4-2-broadcasting.pdf}
+  \caption{Broadcasting compares shapes from the last axis. A one-dimensional array of $\lsq$ values is aligned with the x-axis of a cube unless its axes are stated explicitly.}
+  \label{fig:broadcasting}
+\end{figure}
+
+Bug~B1 is the full-size version of this situation:
+
+\codefile{excerpts/bugs__derotate_cube_bug.py}{examples/buggy/bugs.py, function derotate\_cube\_bug}
+
+With the shapes of the reduced example, the mismatch between 300 and 64 raises the error shown in \cref{sec:runtime}. The second line of the symptom output shows the more dangerous case. If the image happens to have 300 pixels along the x-axis, the lengths agree, NumPy combines the arrays without complaint, and each pixel column is multiplied by the $\lsq$ value of a different channel. The output has the expected shape and contains wrong numbers. The correction states the alignment explicitly: \texttt{lambda\_sq[:, None, None]} has shape \texttt{(300, 1, 1)}, which matches the frequency axis and stretches across both sky axes.
+
+Two working habits follow. Write the shape of every array in a comment where the array is created, as the repository code does, and ask the AI tool to do the same; this makes broadcasting decisions visible during review. In tests, use arrays whose axes all have different lengths, such as \texttt{(7, 5, 3)}. A test with a square image and as many channels as pixels cannot detect an axis confusion.
+
+% ------------------------------------------------------------------
+\section{Physical units}
+\label{sec:units}
+
+Bug~B2 computes $\lsq$ from a frequency given in megahertz as if it were given in hertz:
+
+\codefile{excerpts/bugs__lambda_sq_bug.py}{examples/buggy/bugs.py, function lambda\_sq\_bug}
+
+At \qty{1400}{\mega\hertz}, the function returns \qty{4.6e10}{\metre\squared} instead of \qty{0.046}{\metre\squared}, a factor of $10^{12}$. Nothing in Python can object, because the function receives a number, and a number carries no unit. The consequences appear far downstream: the RMSF becomes extremely narrow, and the FDF peak lands at an essentially arbitrary Faraday depth.
+
+The pipeline's own conversion function makes this error impossible by refusing input without units:
+
+\codefilelong{excerpts/conversions__freq_to_lambda_sq.py}{rmpipe/conversions.py, function freq\_to\_lambda\_sq}
+
+With an astropy \texttt{Quantity}, a number that carries its unit, the three possible inputs behave as follows:
+
+\outputfile{unit_errors}{Output of python examples/buggy/unit\_errors.py}
+
+The silent error has become two loud ones. A bare number is rejected with an explanation, and a length is rejected because it cannot be converted to a frequency. The practical rule is to require units where data enter the code (when reading files, at the public functions of a module), to convert once to SI values, and to compute with plain arrays inside, where unit bookkeeping would slow numerical work. The docstring then states the units of every argument and return value.
+
+% ------------------------------------------------------------------
+\section{Missing values and flagged data}
+\label{sec:nan}
+
+Radio data contain flagged channels, typically removed because of radio-frequency interference, and these are commonly stored as NaN (``not a number''). Every arithmetic operation involving NaN returns NaN. Bug~B4 sums over channels without excluding them:
+
+\codefile{excerpts/bugs__rmsynth_bug_nan.py}{examples/buggy/bugs.py, function rmsynth\_bug\_nan}
+
+A single flagged channel therefore turns every value of the FDF into NaN. The next step makes the error harder to see. The function \texttt{np.argmax}, applied to an array containing only NaN, returns index~0 without a warning, so the peak search reports a Faraday depth of \qty{-1000}{\radian\per\metre\squared}, the first value of the grid. A map produced this way shows the same value in every pixel with a flagged channel. That could easily be taken for a property of the data rather than of the code.
+
+The pipeline excludes invalid channels explicitly, before anything is computed:
+
+\codefilelong{excerpts/rmsynth__rmsynth_1d.py}{rmpipe/rmsynth.py, function rmsynth\_1d}
+
+Two details of this function are easy to get wrong when the fix is left to an AI tool. A tempting change replaces \texttt{np.sum} by \texttt{np.nansum}, which ignores NaN values in the sum over channels. It still computes the reference value $\lsqz$ from all channels, including the flagged ones, so the phase reference and the normalisation are inconsistent with the data actually used. The explicit mask \texttt{valid} removes flagged channels from every quantity at once. The second detail is the case in which every channel is flagged. The function returns NaN deliberately, because a zero would be indistinguishable from a genuine non-detection.
+
+% ------------------------------------------------------------------
+\section{Floating-point arithmetic and byte order}
+\label{sec:numerics}
+
+Bug~B8 estimates a noise level with the one-pass formula $\sigma^2 = \langle x^2 \rangle - \langle x \rangle^2$, in single precision (float32):
+
+\codefile{excerpts/bugs__noise_sigma_bug.py}{examples/buggy/bugs.py, function noise\_sigma\_bug}
+
+For data with mean $10^4$ and standard deviation~1, it returns 2.83 instead of 1.00. The cause is cancellation. Both $\langle x^2 \rangle$ and $\langle x \rangle^2$ are close to $10^8$, and float32 represents numbers with a relative precision of about $6 \times 10^{-8}$, so each term carries an absolute rounding error of several units. The difference between them, the variance of about~1, is smaller than these rounding errors. Computing in double precision (float64) and using an algorithm that subtracts the mean first, as \texttt{np.std} does, gives the correct value.
+
+This matters in practice because image cubes are commonly stored as float32 to halve their size, and statistics are computed on them constantly. A second property of FITS files belongs in the same category. FITS stores numbers in big-endian byte order, the opposite of most current processors. NumPy handles this transparently, but some compiled libraries do not accept arrays in non-native byte order. Converting data on input with \texttt{np.asarray(data, dtype=np.float64)}, as \texttt{rmsynth\_cube} does, removes both problems at once.
+
+% ------------------------------------------------------------------
+\section{Code that runs and is scientifically wrong}
+\label{sec:wrong-physics}
+
+The four remaining bugs are the most instructive, because each of them is correct code for a slightly different problem. \Cref{tab:convention-bugs} summarises them.
+
+\begin{table}[htb]
+\centering\small
+\caption{Four errors that execute without warning and return values in a plausible range. True values: RM $= \qty{+123.4}{\radian\per\metre\squared}$, $\chi_0 = \qty{0.30}{\radian}$; the angle example uses $Q = -1$, $U = 0.1$.}
+\label{tab:convention-bugs}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{40mm}l@{}}
+\toprule
+& Error & Result & True value \\
+\midrule
+B3 & $\lambda$ used instead of $\lsq$ in the kernel & RM $= \qty{53.7}{\radian\per\metre\squared}$ & \qty{123.4}{\radian\per\metre\squared} \\
+B5 & kernel $\exp(+2\mathrm{i}\phi\ldots)$ instead of $\exp(-2\mathrm{i}\phi\ldots)$ & RM $= \qty{-123.4}{\radian\per\metre\squared}$ & \qty{+123.4}{\radian\per\metre\squared} \\
+B6 & $\tfrac12\arctan(U/Q)$ instead of $\tfrac12\arctan_2(U, Q)$ & $\chi = \qty{-0.05}{\radian}$ & \qty{1.52}{\radian} \\
+B7 & phase of $F$ not referred back from $\lsqz$ to $\lsq = 0$ & $\chi_0 = \qty{-0.43}{\radian}$ & \qty{0.30}{\radian} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Bug~B3 treats Faraday rotation as linear in wavelength rather than in wavelength squared:
+
+\codefile{excerpts/bugs__rmsynth_bug_lambda.py}{examples/buggy/bugs.py, function rmsynth\_bug\_lambda}
+
+The function still finds a clear peak, at \qty{53.7}{\radian\per\metre\squared}. Nothing about this value looks wrong in isolation; rotation measures of this size are common.
+
+Bug~B5 differs from the correct code by one character:
+
+\codefile{excerpts/bugs__rmsynth_bug_sign.py}{examples/buggy/bugs.py, function rmsynth\_bug\_sign}
+
+The FDF has the right shape, the right amplitude and the right magnitude of the peak position. The sign is reversed. Under the convention used throughout these notes, $P = p_0 \exp[2\mathrm{i}(\chi_0 + \phi\lsq)]$, the kernel must be $\exp[-2\mathrm{i}\phi(\lsq - \lsqz)]$ \citep{Brentjens2005}. With the opposite sign, every recovered rotation measure, and with it every inferred direction of the line-of-sight magnetic field, is reversed. The function is a correct implementation for the opposite convention, and both conventions appear in software and in the literature.
+
+Bug~B6 computes the polarisation angle with the one-argument arctangent:
+
+\codefile{excerpts/bugs__angle_bug.py}{examples/buggy/bugs.py, function angle\_bug}
+
+The expression $U/Q$ loses the signs of $Q$ and $U$ separately, so the angle is wrong by \qty{90}{\degree} whenever $Q$ is negative, and the division fails when $Q = 0$. For $Q = -1$ and $U = 0.1$ the function returns \qty{-0.05}{\radian} instead of \qty{1.52}{\radian}. The correct version uses the two-argument form, which receives both signs:
+
+\codefile{excerpts/conversions__polarization_angle.py}{rmpipe/conversions.py, function polarization\_angle}
+
+Bug~B7 computes the intrinsic angle from the phase of the FDF at its peak, but forgets that the phase refers to $\lsqz$, the reference value subtracted in the kernel, rather than to $\lsq = 0$:
+
+\codefile{excerpts/bugs__intrinsic_angle_bug.py}{examples/buggy/bugs.py, function intrinsic\_angle\_bug}
+
+The phase of $F$ at the peak is $2(\chi_0 + \phi\lsqz)$, so the intrinsic angle is $\chi_0 = \tfrac12\arg F - \phi\lsqz$. Omitting the second term gives \qty{-0.43}{\radian} instead of \qty{0.30}{\radian}.
+
+These four errors share one property: reading the code does not reveal them unless the reader knows which convention the code is meant to follow. This applies to a human reviewer and to an AI tool equally. Asked whether \texttt{rmsynth\_bug\_sign} is correct, a language model may answer that it is, since the formula is a valid RM-synthesis kernel; or it may change the sign of something else to match a different convention that it considers more common. A review becomes informative only when the conventions are stated, and the review is then asked to check each line against them:
+
+\begin{prompt}{silent-error audit (prompts/04-debugging/silent-error-audit.md)}
+Check the function below line by line against the conventions listed. For every line that involves a physical quantity, state the quantity, its unit, its array shape, and whether the line agrees with the conventions. Report disagreements only after the complete line-by-line table.
+
+Conventions:
+- P = Q + iU; polarisation angle chi = 0.5 * arctan2(U, Q), IAU convention
+- Faraday-thin source: P = p0 * exp[2i (chi0 + phi * lambda^2)]
+- FDF kernel: exp[-2i * phi * (lambda^2 - lambda0^2)], lambda0^2 = weighted mean of lambda^2
+- frequencies in Hz, lambda^2 in m^2, phi in rad m^-2; cubes have shape (nchan, ny, nx)
+
+Function:
+<function to check>
+\end{prompt}
+
+Such an audit is useful, and it catches all four errors above when the conventions are supplied. It is not sufficient, because it depends on the conventions being complete and on the model applying them correctly. The reliable check is independent of both: simulate a source with known parameters, including a known sign, run the code, and compare. Each of the four errors fails such a ground-truth test immediately, which is the subject of Chapter~5.
+
+% ------------------------------------------------------------------
+\section{Further silent errors}
+\label{sec:further}
+
+Two further errors deserve mention, although they are not among the planted bugs.
+
+The first concerns axis order. The astropy \texttt{WCS} object, which converts between pixel and sky coordinates, follows the FITS convention: the first axis is x (right ascension), then y (declination), then frequency. A NumPy array read from the same file has the reverse order, \texttt{(frequency, y, x)}. Code that indexes the data array with \texttt{[i, j, k]} and passes the same indices to the WCS in the same order addresses two different pixels, and a map built this way is transposed. The safe practice is to obtain sub-WCS objects for the celestial and spectral axes (\texttt{wcs.celestial}, \texttt{wcs.spectral}), and to pass pixel coordinates to them explicitly in WCS order.
+
+The second concerns the fidelity of the simulation used for testing. Each channel of a real observation averages the signal over a finite bandwidth. When the polarisation angle rotates appreciably within one channel, the averaged signal is reduced, an effect called bandwidth depolarisation. By default, the simulation in this repository evaluates every channel at a single frequency, so it contains no bandwidth depolarisation. A pipeline validated only against it recovers every rotation measure perfectly, including those at which real data would be strongly depolarised. The test is then correct, but it tests a situation that never occurs.
+
+\begin{furtherdetail}{the size of bandwidth depolarisation}
+For a channel of width $\delta\lsq$ in wavelength squared, averaging $\exp(2\mathrm{i}\phi\lsq)$ over the channel multiplies the signal by approximately
+\[
+  \frac{\sin(\phi\,\delta\lsq)}{\phi\,\delta\lsq},
+\]
+treating the channel as uniform in $\lsq$. At $|\phi| = \sqrt{3}/\delta\lsq$, the value \citet{Brentjens2005} give as the largest detectable Faraday depth, the factor is $\sin\sqrt{3}/\sqrt{3} \approx 0.57$. For the reference band of these notes, the widest channel lies at \qty{1}{\giga\hertz}, where $\delta\lsq \approx \qty{6.0e-4}{\metre\squared}$, so that channel retains 57 per cent of the signal at $|\phi| \approx \qty{2900}{\radian\per\metre\squared}$. Narrower channels lose less, and the FDF peak, which averages over all channels, falls to 0.91 of the true amplitude while the rotation measure itself is still recovered. The function \texttt{simulate\_faraday\_thin} accepts a \texttt{channel\_width} argument that averages the model across each channel, and the tests in \repo{tests/test_bandwidth_depolarisation.py} check this behaviour against the sinc approximation above. A simulation intended to validate a pipeline near this limit must use it.
+\end{furtherdetail}
+
+\begin{checklist}
+\begin{itemize}
+  \item Is there a fixed input, with a fixed random seed, that reproduces the problem, and a reduced example of a few lines?
+  \item Was the AI tool asked for ranked causes and experiments, not for a fix?
+  \item Is the shape of every array written next to its creation, and do tests use axes of different lengths?
+  \item Do public functions require units, and do their docstrings state them?
+  \item Are flagged values excluded explicitly from every derived quantity, and does a fully flagged input return NaN?
+  \item Are statistics computed in float64, and is FITS data converted to native byte order on input?
+  \item Have all conventions (signs, angle definition, reference wavelength) been stated, and has the code been tested against a simulation with known parameters?
+  \item Does the simulation used for testing include the effects that matter for the parameter range of interest?
+\end{itemize}
+\end{checklist}
+
