@@ -52,3 +52,13 @@ def test_peak_on_grid_edge_is_not_extrapolated():
     fdf = np.linspace(0.0, 1.0, 10)  # maximum at the last sample
     rm, amp = peak_rm(phi, fdf)
     assert rm == 9.0 and amp == 1.0
+
+
+def test_nan_next_to_peak_returns_grid_sample():
+    # A NaN neighbour makes the parabola undefined; the function must return
+    # the peak sample itself (found by an agent test of the skills library).
+    phi = np.arange(10.0)
+    amp = 1.0 - (phi - 4.3) ** 2 / 100.0
+    amp[5] = np.nan
+    rm, peak = peak_rm(phi, amp)
+    assert rm == 4.0 and peak == pytest.approx(amp[4])

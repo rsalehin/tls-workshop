@@ -163,7 +163,8 @@ def peak_rm(phi, fdf):
 
     Works along axis 0, so ``fdf`` may be (nphi,) or (nphi, ny, nx).
     A parabola is fitted through |F| at the peak sample and its two
-    neighbours; peaks on the grid edge are returned without interpolation.
+    neighbours; peaks on the grid edge, or next to a NaN sample, are
+    returned without interpolation.
     """
     phi = np.asarray(phi, dtype=np.float64)
     amp = np.abs(fdf)
@@ -181,6 +182,9 @@ def peak_rm(phi, fdf):
     with np.errstate(invalid="ignore", divide="ignore"):
         offset = np.where(denom != 0, 0.5 * (a0 - a2) / denom, 0.0)
     on_edge = (i == 0) | (i == n - 1)
+    # A NaN neighbour (partially flagged FDF) makes the parabola undefined:
+    # return the grid sample without interpolation, as at the grid edges.
+    on_edge = on_edge | ~np.isfinite(a0) | ~np.isfinite(a2)
     offset = np.where(on_edge, 0.0, offset)
 
     dphi = phi[1] - phi[0]  # assumes a uniform phi grid
