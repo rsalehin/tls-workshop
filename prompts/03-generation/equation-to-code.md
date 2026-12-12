@@ -24,6 +24,8 @@ Symbols:
 - {symbol}: {meaning}, {unit}, {array shape and corresponding argument name}
 - ...
 
+Function signature: {name(arguments in order, with defaults)}
+
 Implementation constraints: {libraries, vectorisation, handling of invalid
 values}
 
@@ -40,6 +42,7 @@ form (for example a sum written as a matrix product).
 | Signs, factors of 2 and of π, and reference values are present exactly once. | These are the elements most often lost or duplicated. |
 | A change of form (sum → matrix product, loop → broadcast) is stated and has the same shape semantics. | Equivalent forms can still differ in axis order. |
 | A known case gives the known value (run it). | The table shows intent; a run shows the result. |
+| The signature is exactly the one requested. | Without a stated signature, models choose an argument order, often the order in which symbols were listed (observed in the evaluation). |
 
 ## Worked example
 
@@ -58,6 +61,8 @@ Symbols:
 - w_j: channel weight, dimensionless, shape (nchan,), argument weights
   (default: all ones)
 - R: rotation measure spread function, complex, shape (nphi,)
+
+Function signature: rmsf(lambda_sq, phi, weights=None)
 
 Implementation constraints: NumPy only; no Python loop over phi or channels.
 

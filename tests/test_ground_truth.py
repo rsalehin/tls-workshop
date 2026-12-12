@@ -50,3 +50,15 @@ def test_peak_interpolation_exact_for_parabola():
     rm, amp = peak_rm(phi, 1.0 - (phi - 2.3) ** 2 / 100.0)
     assert rm == pytest.approx(2.3, abs=1e-12)
     assert amp == pytest.approx(1.0, abs=1e-12)
+
+
+def test_peak_interpolation_on_non_unit_grid():
+    # Hand calculation: exact parabola with vertex at -13.3 on a grid of
+    # step 2.5 that does not start at zero. The interpolation offset is in
+    # grid cells and must be scaled by the step (gap found by an agent's
+    # mutation check: no earlier test used a step other than 1).
+    phi = -40.0 + 2.5 * np.arange(30)
+    amp = 2.5 - (phi + 13.3) ** 2 / 4000.0  # positive over the grid
+    rm, peak = peak_rm(phi, amp)
+    assert rm == pytest.approx(-13.3, abs=1e-10)
+    assert peak == pytest.approx(2.5, abs=1e-10)

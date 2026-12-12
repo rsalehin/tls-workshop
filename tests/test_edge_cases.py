@@ -62,3 +62,10 @@ def test_nan_next_to_peak_returns_grid_sample():
     amp[5] = np.nan
     rm, peak = peak_rm(phi, amp)
     assert rm == 4.0 and peak == pytest.approx(amp[4])
+
+
+def test_noise_without_seeded_generator_is_refused(band):
+    # Reproducibility: noise from an unseeded generator cannot be repeated.
+    freq, _ = band
+    with pytest.raises(ValueError, match="rng"):
+        simulate_faraday_thin(freq, 1.0, 0.3, 50.0, sigma=0.01)

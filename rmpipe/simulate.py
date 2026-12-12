@@ -30,7 +30,7 @@ def simulate_faraday_thin(
     sigma : float
         Gaussian noise added independently to Q and U.
     rng : numpy.random.Generator, optional
-        Pass a seeded generator for reproducible noise.
+        Seeded generator for the noise; required when ``sigma > 0``.
     channel_width : Quantity, scalar or shape (nchan,), optional
         If given, each channel averages the signal over a rectangular
         band of this width centred on its frequency, which produces
@@ -55,7 +55,10 @@ def simulate_faraday_thin(
         p = p0 * np.exp(2j * (chi0 + rm * l2)).mean(axis=1)
     q, u_ = p.real.copy(), p.imag.copy()
     if sigma > 0:
-        rng = np.random.default_rng() if rng is None else rng
+        # Noise must come from a generator the caller seeded: an unseeded
+        # fallback would make the result impossible to reproduce.
+        if rng is None:
+            raise ValueError("sigma > 0 needs rng=np.random.default_rng(seed)")
         q += rng.normal(0.0, sigma, q.shape)
         u_ += rng.normal(0.0, sigma, u_.shape)
     return q, u_

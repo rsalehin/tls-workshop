@@ -44,8 +44,10 @@ astropy version 8.0.3. If the task cannot be done with what is documented,
 say so instead of using anything else.
 
 Documentation:
-{paste the astropy.wcs documentation of WCS, WCS.celestial, WCS.spectral and
-WCS.pixel_to_world for the installed version}
+{paste, for the installed version, the documentation of: astropy.wcs.WCS,
+WCS.celestial, WCS.spectral, WCS.pixel_to_world, WCS.wcs.spec,
+BaseLowLevelWCS.pixel_to_world_values (pixel indexing: 0-based), indexing a
+astropy.io.fits.Header (header["NAXIS3"]), and astropy.units.Quantity.to}
 
 Task:
 Given a FITS header of a cube with axes RA, Dec and FREQ, return the channel
@@ -55,4 +57,4 @@ After the code, list every library call you used, with the part of the
 documentation above that documents it.
 ```
 
-The reference implementation is `read_frequencies` in `rmpipe/io.py`. It is tested against the frequencies used to write the file in `tests/test_io_pipeline.py`.
+In the evaluation (`prompts/EVALUATION.md`), a first version of this example listed only the first four items. The model then declined to finish the function and named the three missing pieces: axis length, pixel indexing and unit conversion. That is the intended behaviour, and the list above now includes them. The reference implementation is `read_frequencies` in `rmpipe/io.py`. It is tested against the frequencies used to write the file in `tests/test_io_pipeline.py`.

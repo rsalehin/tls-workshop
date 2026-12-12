@@ -1,8 +1,15 @@
 # Shared fixtures: one fixed observing setup used by every test.
-import sys, pathlib
+import os, sys, pathlib
 import numpy as np
 import astropy.units as u
 import pytest
+from hypothesis import settings
+
+# In CI, Hypothesis draws the same examples on every run, so a failure there
+# can be reproduced exactly; locally it explores new examples each run.
+settings.register_profile("ci", derandomize=True)
+if os.environ.get("CI"):
+    settings.load_profile("ci")
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from rmpipe import freq_to_lambda_sq  # noqa: E402
