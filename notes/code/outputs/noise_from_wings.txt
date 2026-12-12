@@ -1,0 +1,4 @@
+  p0     S/N   wing estimate / true sigma_F
+ 0.01     3.5    0.99
+ 0.10    34.6    1.23
+ 1.00   346.4    7.75

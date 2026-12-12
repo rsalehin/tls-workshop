@@ -1,0 +1,7 @@
+original code      : pass
+offset-sign        : NOT detected
+no-grid-step       : NOT detected
+clipped-index      : detected
+nan-in-argmax      : detected
+height-coeff       : NOT detected
+result             : rejected

@@ -38,4 +38,4 @@ jobs:
       - name: Notes are in sync with the repository
         run: |
           python notes/sync_code.py
-          git diff --exit-code -- notes/code
+          git diff --exit-code -- notes/code ':!notes/code/timing'

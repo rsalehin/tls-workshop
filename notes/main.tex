@@ -24,6 +24,7 @@
 \end{titlepage}
 
 \tableofcontents
+\input{chapters/front-matter}
 
 \setcounter{chapter}{-1}
 \input{chapters/ch00-background}
@@ -31,15 +32,24 @@
 \input{chapters/ch02-prompting}
 \input{chapters/ch03-generation}
 \input{chapters/ch04-debugging}
+\input{chapters/ch05-testing}
+\input{chapters/ch06-refactoring}
+\input{chapters/ch07-agentic}
+\input{chapters/ch08-limitations}
 
-% References (Appendix G in the full notes)
-\renewcommand{\bibname}{References}
+\input{chapters/appendices}
+
+% Appendix G: references
+\chapter{References}
+\label{app:references}
+\renewcommand{\bibsection}{}
 \begin{thebibliography}{9}
 \bibitem[Brentjens \& de Bruyn(2005)]{Brentjens2005}
 Brentjens, M.~A., \& de Bruyn, A.~G. 2005, Faraday rotation measure synthesis, Astronomy \& Astrophysics, 441, 1217.
 \bibitem[Burn(1966)]{Burn1966}
 Burn, B.~J. 1966, On the depolarization of discrete radio sources by Faraday dispersion, Monthly Notices of the Royal Astronomical Society, 133, 67.
+\bibitem[COPE(2023)]{COPE2023}
+Committee on Publication Ethics (COPE) 2023, Authorship and AI tools: COPE position statement, 13 February 2023, \url{https://publicationethics.org/cope-position-statements/ai-author}.
 \end{thebibliography}
-
 
 \end{document}

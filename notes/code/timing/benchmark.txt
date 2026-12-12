@@ -1,0 +1,13 @@
+         16 function calls in 1.516 seconds
+
+   Ordered by: internal time
+   List reduced from 14 to 3 due to restriction <3>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    1.516    1.516    1.516    1.516 examples/profiling/loop_version.py:10(rmsynth_cube_loops)
+        1    0.000    0.000    0.000    0.000 {built-in method numpy.zeros}
+        1    0.000    0.000    0.000    0.000 {method 'disable' of '_lsprof.Profiler' objects}
+
+
+loops: 1.52 s   vectorised: 1.12 ms   speed-up: 1356x
+max |difference| = 4.965068306494546e-16

@@ -1,0 +1,232 @@
+\chapter{Testing and scientific validation}
+\label{ch:testing}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item explain why the expected value of a test must come from outside the code under test, and name sources for it;
+  \item write tests with pytest, using fixtures and assertions with tolerances;
+  \item design unit, ground-truth, edge-case, regression and property-based tests for scientific code;
+  \item validate numerical code against analytical results and statistical code against simulations;
+  \item recognise tests that cannot fail, and show with mutation testing that a test suite detects plausible errors.
+\end{enumerate}
+\end{objectives}
+
+Chapter~4 ended with an observation: the four silent errors that look most like correct code are found reliably only by a test that compares the code's output with a known answer. This chapter is about such tests. It applies to any scientific code, but it matters more for AI-assisted work, because AI tools write tests as readily as they write code, and a test written by the same tool, in the same session, from the same understanding as the code, can share every misunderstanding of the code it is meant to check.
+
+% ------------------------------------------------------------------
+\section{Expected values from outside the code}
+\label{sec:independent}
+
+A test compares an actual value, computed by the code, with an expected value. The test can detect an error only if the expected value is correct when the code is not. This is the case if the expected value comes from a source independent of the code. \Cref{tab:sources-expected} lists the sources used in this chapter.
+
+\begin{table}[htb]
+\centering\small
+\caption{Sources of independent expected values, and the tests of this chapter that use them.}
+\label{tab:sources-expected}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{20mm}@{}}
+\toprule
+Source & Example & Section \\
+\midrule
+Hand calculation & $\lsq$ at \qty{1}{\giga\hertz} from $c = \qty{299792458}{\metre\per\second}$ & \ref{sec:unit-tests} \\
+Definition or convention & the angle of pure $-Q$ is \qty{90}{\degree} & \ref{sec:unit-tests} \\
+Simulation with known parameters & a source with RM $= \qty{123.4}{\radian\per\metre\squared}$ & \ref{sec:ground-truth} \\
+Identity between two cases & flagged channels give the same result as deleted channels & \ref{sec:edge-cases} \\
+Earlier, reviewed output & a stored FDF of a reference case & \ref{sec:regression} \\
+Mathematical property & linearity of the transform & \ref{sec:properties} \\
+Analytical solution & the Dirichlet kernel & \ref{sec:analytical} \\
+Statistical prediction & the RM scatter for a given S/N & \ref{sec:statistical} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+A value obtained by running the code is not on the list. Running the function once, printing its output and pasting the output into an assertion records what the code does, which is useful for a regression test (\cref{sec:regression}) only after the output has been checked by other means. AI tools produce such tests frequently, because they are the easiest way to write a test that passes (\cref{sec:mutation}).
+
+% ------------------------------------------------------------------
+\section{pytest essentials}
+\label{sec:pytest}
+
+pytest is the standard testing framework for Python. It finds test files whose names start with \texttt{test\_}, runs every function in them whose name starts with \texttt{test\_}, and reports each as passed or failed. A test fails if an \texttt{assert} statement is false or an unexpected exception is raised. The command \texttt{python -m pytest -q} in the repository's root runs the whole suite.
+
+Three features are used throughout. A \emph{fixture} is a function that provides a value to tests that name it as an argument; fixtures in the file \texttt{conftest.py} are available to every test in the folder. The repository defines the observing set-up once:
+
+\codefilelong{tests/conftest.py}{tests/conftest.py}
+
+so that every test uses the same band and the same grid of Faraday depths, and a change to the set-up is made in one place. The file also loads a Hypothesis profile in continuous integration, which \cref{sec:properties} explains.
+
+\emph{Tolerances} are needed because floating-point results are rarely exact. \texttt{pytest.approx(x, abs=a)} and \texttt{pytest.approx(x, rel=r)} compare with an absolute or relative tolerance, and \texttt{np.allclose} does the same for arrays. The tolerance is part of the test's claim: a tolerance of $10^{-12}$ claims agreement to rounding precision, a tolerance of \qty{0.05}{\radian\per\metre\squared} claims sub-grid accuracy. A tolerance chosen by widening it until the test passes claims nothing; the Further-detail box at the end of this chapter explains how to derive one.
+
+\emph{Markers} label tests. The repository marks the statistical tests, which take a minute, as \texttt{slow}, so that \texttt{python -m pytest -q -m "not slow"} runs the remaining tests in seconds during development.
+
+% ------------------------------------------------------------------
+\section{Unit tests}
+\label{sec:unit-tests}
+
+A unit test checks one function on one input whose correct output is known exactly. The conversion to $\lsq$ is checked against a hand calculation:
+
+\codefile{excerpts/test_conversions__test_lambda_sq_at_1ghz.py}{tests/test\_conversions.py}
+
+The comment shows the arithmetic, so a reader can verify the expected value without running anything. The test also checks the unit of the result, which is part of the function's contract.
+
+The polarisation angle is checked against its definition, one quadrant at a time:
+
+\codefile{excerpts/test_conversions__test_polarization_angle_quadrants.py}{tests/test\_conversions.py}
+
+The decorator \texttt{@pytest.mark.parametrize} runs the test once for each row. The third row is the one that matters: for pure $-Q$ the angle is \qty{90}{\degree}, and the one-argument arctangent of planted error~B6 returns zero. A test that used only positive $Q$ would pass for the wrong function as well. Choosing inputs that distinguish the correct code from plausible wrong code is the main skill in designing unit tests.
+
+% ------------------------------------------------------------------
+\section{Ground-truth tests}
+\label{sec:ground-truth}
+
+A ground-truth test simulates data from a model with known parameters, runs the code on the simulation, and compares the recovered parameters with the known ones. For RM synthesis, the model is the Faraday-thin source of \cref{eq:thin}:
+
+\codefile{excerpts/test_ground_truth__test_recover_known_rm_noise_free.py}{tests/test\_ground\_truth.py}
+
+The test checks three results at once, each with a tolerance stated in a comment: the rotation measure to sub-grid accuracy, the amplitude to $10^{-3}$, since a noise-free Faraday-thin source is not depolarised, and the intrinsic angle. Planted errors B3, B5 and B7 fail it.
+
+The next test exists for one error:
+
+\codefile{excerpts/test_ground_truth__test_sign_of_rm_is_preserved.py}{tests/test\_ground\_truth.py}
+
+A flipped kernel sign (B5) turns $+123.4$ into $-123.4$, which the first test detects. Testing a negative rotation measure as well makes the intent explicit and guards against code that, for example, takes the absolute value of the peak position. The general rule is that every parameter whose sign carries physical meaning is tested with both signs.
+
+The simulation must be trustworthy for the test to mean anything. The function \texttt{simulate\_faraday\_thin} is short, written directly from \cref{eq:thin}, and has tests of its own, in particular its zero-width and zero-Faraday-depth limits. Section~4.9 showed the other half of trustworthiness: the simulation must include the effects that matter in the parameter range being tested.
+
+% ------------------------------------------------------------------
+\section{Edge-case tests}
+\label{sec:edge-cases}
+
+Edge cases are inputs at the boundaries of what the code handles: zero signal, flagged data, a peak at the end of the grid, an empty input. Unspecified behaviour at these boundaries is usually whatever the simplest implementation does, and that is often not what is wanted. The repository's edge-case tests state the intended behaviour and check it.
+
+The most useful edge-case test for flagged data compares two cases that must agree by definition:
+
+\codefile{excerpts/test_edge_cases__test_flagged_channels_equal_removed_channels.py}{tests/test\_edge\_cases.py}
+
+Setting channels to NaN must give exactly the same FDF and the same $\lsqz$ as deleting those channels. The expected value is the second computation, and the identity between the two is the specification. A function that uses \texttt{np.nansum} but computes $\lsqz$ from all channels (Section~4.6) fails the second assertion.
+
+The fully flagged case tests a decision rather than an identity:
+
+\codefile{excerpts/test_edge_cases__test_fully_flagged_spectrum_returns_nan.py}{tests/test\_edge\_cases.py}
+
+Returning NaN, and propagating it through the peak search, was decided in the specification (Section~2.5) because a zero would be indistinguishable from a non-detection. The test makes the decision part of the code's contract.
+
+% ------------------------------------------------------------------
+\section{Regression tests}
+\label{sec:regression}
+
+A regression test compares the current output with output stored from an earlier version. It does not show that the output is correct; it shows that it has not changed. Its purpose is to protect results during refactoring (Chapter~6), when the code is meant to compute exactly what it computed before, and other tests may be too coarse to notice a small change.
+
+\codefilelong{tests/test_regression.py}{tests/test\_regression.py}
+
+The reference case is a noisy source with two components, because a single clean peak is insensitive to many changes. The tolerance of $10^{-10}$ allows for differences in the order of floating-point operations, which change the last digits, and for nothing else.
+
+A regression test is only as good as the reference, and it comes with a rule. The reference file, \repo{tests/data/reference_fdf.npz}, was created once by \repo{scripts/make_reference.py}, after the code had passed all other tests, and its checksum is recorded in \repo{tests/data/README.md}. It may be regenerated only after a deliberate, reviewed change of behaviour, and the new file is committed with an explanation. An AI agent faced with a failing regression test has an obvious way to make it pass, which is to regenerate the reference. The repository's instruction file forbids this explicitly (Section~2.9), because a regenerated reference turns the test into a record of whatever the code now does.
+
+% ------------------------------------------------------------------
+\section{Property-based tests}
+\label{sec:properties}
+
+The tests so far check single examples. A property-based test states a property that must hold for every input in a range, and lets a library generate the inputs. The Hypothesis library draws many inputs, by default a hundred, from the stated ranges, runs the test on each, and if one fails, searches for the simplest input that still fails and reports it.
+
+\codefile{excerpts/test_properties__test_any_rm_in_unambiguous_range_is_recovered.py}{tests/test\_properties.py}
+
+The property here is that any rotation measure within $\pm\qty{500}{\radian\per\metre\squared}$, with any intrinsic angle and any amplitude, is recovered. The range is chosen from physics, far inside $|\phi_{\max}| \approx \qty{2900}{\radian\per\metre\squared}$ (Section~0.5), so that the property is expected to hold exactly; a range reaching $\phi_{\max}$ would require the effects of Section~4.9. A second property test in the same file checks that RM synthesis is linear: scaling $Q$ and $U$ by a factor scales the FDF by the same factor.
+
+Because Hypothesis draws new inputs on every run, a property test can fail on one run and pass on the next. Locally this is useful, since every run explores new inputs. In continuous integration it makes failures hard to reproduce, so the repository's \texttt{conftest.py} switches Hypothesis to a fixed sequence of inputs when the environment variable \texttt{CI} is set.
+
+% ------------------------------------------------------------------
+\section{Numerical validation against analytical results}
+\label{sec:analytical}
+
+Where a special case has an exact analytical solution, the code can be compared with it to rounding precision. For channels equally spaced in $\lsq$, the RMSF is the Dirichlet kernel of \cref{eq:dirichlet}:
+
+\codefilelong{excerpts/test_analytical__test_rmsf_matches_dirichlet_kernel.py}{tests/test\_analytical.py}
+
+The test also checks that the imaginary part vanishes, which follows from the symmetry of the coverage about $\lsqz$. Together the two assertions compare the complex RMSF, including its phase, and the phase depends on $\lsqz$. A test of $|R|$ alone would accept an implementation with a wrong reference $\lsqz$, whose RMSF has the same modulus.
+
+The same approach turns an approximation into a measured quantity. The second test in the file measures the FWHM of the RMSF on a fine grid and compares it with $2\sqrt3/\Delta\lsq$:
+
+\codefile{excerpts/test_analytical__test_fwhm_formula_is_an_approximation.py}{tests/test\_analytical.py}
+
+The test asserts that the approximation is about 9 per cent too small for this uniform coverage, in agreement with the derivation in Section~0.5. It documents a property of the formula rather than of the code. If a later version replaced the approximation by the measured width, this test would fail, and the failure would prompt the right question: whether every use of the FWHM, including the uncertainty of the next section, has been updated consistently.
+
+% ------------------------------------------------------------------
+\section{Statistical validation}
+\label{sec:statistical}
+
+Code that estimates a quantity from noisy data has a second property to test, besides its result on noise-free data: the size of its errors. The standard estimate of the RM uncertainty is
+\begin{equation}
+  \sigma_{\mathrm{RM}} \approx \frac{\delta\phi}{2\,\mathrm{S/N}},
+  \qquad \mathrm{S/N} = \frac{|\tilde F(\mathrm{RM})|}{\sigma_F},
+  \qquad \sigma_F = \frac{\sqrt{\sum_j w_j^2 \sigma_j^2}}{\sum_j w_j},
+  \label{eq:rm-uncertainty}
+\end{equation}
+where $\delta\phi$ is the FWHM of \cref{eq:fwhm} and $\sigma_F$ is the noise in the real or imaginary part of $\tilde F$ for per-channel noise $\sigma_j$ \citep{Brentjens2005}. The test of this formula is a Monte Carlo experiment: simulate the same source many times with independent noise, recover the RM each time, and compare the standard deviation of the results with the prediction.
+
+\codefilelong{excerpts/test_statistics__test_rm_error_matches_prediction.py}{tests/test\_statistics.py}
+
+The test makes two assertions. The mean of 300 estimates must agree with the true value within four times the standard error of the mean, which tests for bias. The scatter must agree with the prediction within a range set by the sampling error of a standard deviation estimated from 300 values, about 4 per cent, together with the uncertainty of the formula itself. The fixed seed makes the test reproducible: it always draws the same 300 noise realisations.
+
+The workshop's evaluation of the skills library added a finding to this section. An agent asked to implement the uncertainty used, instead of the FWHM, the quantity $1/\sigma(\lsq)$, where $\sigma(\lsq)$ is the standard deviation of the channels' $\lsq$ values, and stated that this is the exact error of a least-squares fit of $\chi$ against $\lsq$ at high S/N. For a coverage uniform in $\lsq$, $\sigma(\lsq) = \Delta\lsq/\sqrt{12}$, and the two expressions coincide, since $\sqrt{12} = 2\sqrt3$. For channels uniform in frequency they do not, for the reason given in Section~0.5. The script \repo{examples/statistics/rm_error_check.py} compares both predictions with the measured scatter, from 2000 realisations at each S/N:
+
+\outputfile{rm_error_check}{Output of python examples/statistics/rm\_error\_check.py}
+
+The least-squares prediction agrees with the measurement to within 2 per cent at every S/N; the textbook prediction is 4 to 6 per cent too small. The difference is small for most purposes, which is why the repository keeps the textbook formula, the one quoted in the literature, and why its test allows for it. It illustrates three points of this chapter. A formula from a reliable source has a range of validity, and a statistical test shows where a given data set lies relative to it. The AI agent's alternative was correct, but it was accepted only after an independent measurement confirmed it. And a test with a wide tolerance, such as $0.85 < \text{ratio} < 1.2$, passes both formulas, so it cannot decide between them; the comparison that can is a separate experiment with more realisations.
+
+The prediction also has a lower limit. At S/N below about~8, a fraction of the realisations place the peak on a noise spike or a sidelobe far from the true RM, and the distribution of errors acquires long tails. The standard deviation then exceeds the prediction by a large factor, while the core of the distribution still follows it. Reporting $\sigma_{\mathrm{RM}}$ for faint sources requires either a detection threshold or a robust measure of scatter.
+
+% ------------------------------------------------------------------
+\section{Tests that check nothing, and mutation testing}
+\label{sec:mutation}
+
+Asked to write tests for a function, an AI tool often produces tests that pass whatever the function computes. Two forms are common. In the first, the expected value is computed by the function under test; in the second, the test checks only the type or the shape of the result. The file \repo{examples/mutation/test_tautological.py} contains one of each, written for \texttt{peak\_rm}:
+
+\codefilelong{examples/mutation/test_tautological.py}{examples/mutation/test\_tautological.py}
+
+Both tests pass, and both would also pass if \texttt{peak\_rm} were wrong. Reading tests for these two patterns, the expected value taken from the code and the assertion about type or shape only, is the first check of any test written by an AI tool. The template \repo{prompts/05-testing/review-ai-written-tests.md} asks a second model to perform this review.
+
+The decisive check is to break the code deliberately and see whether the tests notice. This is \emph{mutation testing}. A mutation is a small, plausible change to the code under test, of the kind a person or a model might make by mistake: a flipped sign, a missing factor, a wrong index. A test suite that still passes after a mutation has not tested the mutated line. The repository's script \repo{skills/general/ground-truth-testing/scripts/mutation_check.py} applies a list of mutations, one at a time, to a copy of the repository and runs a given test file against each. \Cref{tab:mutations} lists five mutations of \texttt{peak\_rm}, proposed by an AI agent during the evaluation of the prompt library with the template \repo{prompts/05-testing/mutation-check.md}.
+
+\begin{table}[htb]
+\centering\small
+\caption{Five mutations of \texttt{peak\_rm} (\texttt{examples/mutation/peak\_rm\_mutations.json}).}
+\label{tab:mutations}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{24mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Name & Change and consequence \\
+\midrule
+offset-sign & sub-grid offset with the wrong sign: the peak is mirrored about the nearest grid sample \\
+no-grid-step & offset in grid cells not multiplied by the grid step: correct only for a step of \qty{1}{\radian\per\metre\squared} \\
+clipped-index & a peak on the first or last sample is reported one sample inside the grid \\
+nan-in-argmax & NaN not excluded from the peak search: the peak of a partly flagged spectrum is a flagged sample \\
+height-coeff & wrong coefficient in the height of the parabola: the amplitude is overestimated \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Run against the tautological tests, none of the five mutations is detected:
+
+\outputfile{mutation_tautological}{Mutation check of examples/mutation/test\_tautological.py}
+
+Run against the ground-truth tests and the edge-case tests, each file detects some mutations and misses others:
+
+\outputfile{mutation_ground_truth}{Mutation check of tests/test\_ground\_truth.py}
+\outputfile{mutation_edge_cases}{Mutation check of tests/test\_edge\_cases.py}
+
+Together the two files detect all five, which is the result a test suite should achieve. The output also has a history that illustrates the method. When the agent first ran these mutations, \emph{no-grid-step} and \emph{nan-in-argmax} survived the whole suite: no test used a grid step other than \qty{1}{\radian\per\metre\squared}, and no test had a spectrum in which only some samples were NaN. Two tests were added in response, a parabola on a grid of step 2.5 and a NaN next to the peak, and both mutations are now detected. The second test also revealed a genuine error in \texttt{peak\_rm}, which returned NaN when a sample next to the peak was flagged, and which was corrected. Mutation testing thus did two things that passing tests cannot: it showed where the suite was blind, and through the new tests it found an error in the code.
+
+\begin{furtherdetail}{deriving tolerances from expected errors}
+A tolerance should be derived from the size of the error that is expected when the code is correct, and it should be smaller than the error produced by the mistakes the test is meant to catch. Three kinds of expected error occur. \emph{Rounding error} is of order $10^{-16}$ relative for float64 arithmetic, multiplied by a factor that grows with the number of operations; for the sums of RM synthesis over 300 channels, $10^{-12}$ absolute is a safe bound, as in the tests against the Dirichlet kernel and the regression reference. \emph{Discretisation error} comes from approximations in the method, such as parabolic interpolation of the peak; it is estimated by applying the method to a case with a known answer, such as a Gaussian peak, and measuring the error, and the tolerance is then a small multiple of the measured value. \emph{Statistical error} comes from noise; for a single estimate it is the predicted standard deviation, and a tolerance of $k\sigma$ fails a correct code with a probability that follows from the normal distribution: about $6 \times 10^{-5}$ for $k = 4$ and $2 \times 10^{-9}$ for $k = 6$. When a test checks many values at once, as the cube test in \repo{tests/test_ground_truth.py} does with 1024 pixels, the largest deviation grows with the number of values, and $k$ must be chosen for the maximum: among 1024 independent normal deviates, a value beyond $4\sigma$ occurs with a probability of about 6 per cent, which is why that test uses a bound of $6\sigma$. In each case the derivation belongs in a comment next to the tolerance, so that a reader, or a reviewer of AI-written tests, can see that the number was derived and not tuned.
+\end{furtherdetail}
+
+\begin{checklist}
+\begin{itemize}
+  \item Does every expected value come from outside the code: a hand calculation, a definition, a simulation, an identity, an analytical result or a statistical prediction?
+  \item Do the inputs distinguish the correct code from plausible wrong code, for example negative $Q$, negative RM, a grid step other than~1, partly flagged data?
+  \item Is every tolerance derived and explained in a comment?
+  \item Is the reference of every regression test reviewed, recorded with a checksum, and protected from regeneration by an agent?
+  \item Are statistical claims, such as uncertainties, tested over many noise realisations with a fixed seed?
+  \item Have AI-written tests been read for expected values taken from the code and for assertions about type or shape only?
+  \item Does the suite detect a set of plausible mutations of the code it tests?
+\end{itemize}
+\end{checklist}

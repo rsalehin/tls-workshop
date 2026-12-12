@@ -1,0 +1,223 @@
+\appendix
+\renewcommand{\thefigure}{\thechapter.\arabic{figure}}
+\renewcommand{\thetable}{\thechapter.\arabic{table}}
+
+% ------------------------------------------------------------------
+\chapter{Example tools by category}
+\label{app:tools}
+
+The notes describe AI coding tools by category (Section~1.3), because products change faster than the categories. \Cref{tab:tools} gives examples of each category, in alphabetical order, as of December 2026. Inclusion is not a recommendation, omission is not a judgement, and names, features, pricing and terms change frequently; check the current documentation of a tool, and the rules of your institution, before using it for research code. Several products offer more than one mode and appear in more than one row.
+
+\begin{table}[htb]
+\centering\small
+\caption{Example tools, compiled in December 2026.}
+\label{tab:tools}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{36mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Category & Examples \\
+\midrule
+Chat assistants & ChatGPT (OpenAI); Claude (Anthropic); Gemini (Google); Le Chat (Mistral AI) \\
+Editor-integrated assistants & Cursor; GitHub Copilot; JetBrains AI Assistant; Windsurf; Zed \\
+Coding agents, commercial & Antigravity (Google); Claude Code (Anthropic); Codex (OpenAI); Cursor agent mode; GitHub Copilot coding agent \\
+Coding agents, open source & Aider; Cline; OpenCode; OpenHands \\
+Running open-weight models locally & llama.cpp; Ollama \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ------------------------------------------------------------------
+\chapter{Checklist for AI-assisted scientific coding}
+\label{app:checklist}
+
+The checklist condenses the closing lists of Chapters~1 to~8 into one sequence, ordered by the stage of the work.
+
+\paragraph{Before starting}
+\begin{itemize}
+  \item Do the rules of the institute, the project and the data allow the use of the chosen tool, and is the request free of credentials, proprietary data and personal data?
+  \item Is the repository under version control, with a clean working copy, and does an agent work on a branch with limited permissions?
+  \item Are the project's conventions written down, in an instruction file and in a conventions block for requests?
+\end{itemize}
+
+\paragraph{Specifying}
+\begin{itemize}
+  \item Does the request state conventions, units, array shapes, special values, edge cases and constraints?
+  \item Is the task small enough to verify on its own, with an expected value from outside the code?
+  \item Were the model's assumptions read and corrected before any code was accepted? For an agent: was the plan reviewed?
+\end{itemize}
+
+\paragraph{Generating}
+\begin{itemize}
+  \item Is the source of truth named, and was the code checked against it: equations term by term, papers from a supplied excerpt, pseudocode with marked deviations, translations against the original program?
+  \item Has every library function been found in the documentation of the installed version, and every reference been looked up?
+\end{itemize}
+
+\paragraph{Verifying}
+\begin{itemize}
+  \item Does every function that computes a physical quantity have a ground-truth test, with both signs of signed parameters, and edge-case tests for flagged and empty input?
+  \item Does every expected value come from outside the code, and is every tolerance derived?
+  \item Are statistical claims tested over many realisations with a fixed seed, and are the assumptions of every formula checked against the data?
+  \item Does the test suite detect a set of plausible mutations?
+\end{itemize}
+
+\paragraph{Reviewing and changing}
+\begin{itemize}
+  \item Was the complete diff read, starting with the test files, and compared with the plan? Were no existing tests changed?
+  \item Did the full suite pass before and after every refactoring, and was performance work preceded by profiling and memory estimates?
+\end{itemize}
+
+\paragraph{Publishing}
+\begin{itemize}
+  \item Are seeds, environment, commands, data checksums and the use of AI tools recorded?
+  \item Can the author explain every part of the code and how it was verified?
+  \item Is the use of AI tools disclosed as the journal and institution require?
+\end{itemize}
+
+% ------------------------------------------------------------------
+\chapter{Repository guide}
+\label{app:repo}
+
+The workshop repository is \url{https://github.com/rsalehin/tls-workshop}. Its layout:
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\ttfamily}p{44mm}X@{}}
+\toprule
+\normalfont Path & Content \\
+\midrule
+rmpipe/ & the pipeline: conversions, simulation, RM synthesis, FITS input and output, command-line program \\
+tests/ & unit, ground-truth, edge-case, analytical, property-based, statistical, regression and end-to-end tests \\
+examples/buggy/ & functions with planted errors and scripts showing their symptoms (Chapter~4) \\
+examples/legacy/ & an IDL routine and its Python translation (Chapter~3) \\
+examples/profiling/ & loop and vectorised versions with a benchmark (Chapter~6) \\
+examples/statistics/ & RM scatter against two predictions (Chapter~5) \\
+examples/mutation/ & mutations of \texttt{peak\_rm} and tautological tests (Chapter~5) \\
+examples/agentic/ & an agent's diff, and noise estimated from FDF wings (Chapter~7) \\
+solutions/ & the accepted solution of the agent example (Chapter~7) \\
+prompts/ & 29 prompt templates (Appendix~D) \\
+skills/ & six skills for coding agents (Appendix~E) \\
+notes/ & LaTeX source of these notes \\
+figures/ & figures of the notes, slides and cheat sheets \\
+scripts/ & figure scripts, regression reference, example Slurm script \\
+AGENTS.md & instructions for AI coding agents \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Python 3.12 or later is required. To install the pinned versions used for these notes, run in the repository's root:
+\begin{shellblock}{installation}
+python -m venv .venv
+source .venv/bin/activate                  # Windows: .venv\Scripts\activate
+python -m pip install -r requirements.txt  # pinned versions used for the notes
+\end{shellblock}
+
+The main commands are:
+\begin{shellblock}{commands}
+python -m pytest -q                         # full test suite
+python -m pytest -q -m "not slow"           # without the statistical tests
+python examples/buggy/demo_symptoms.py      # planted errors and their symptoms
+python examples/profiling/benchmark.py      # loop against vectorised version
+python scripts/make_figures.py              # data figures of the notes
+python scripts/plot_results.py              # FDF figure and RM map in output/
+python -m rmpipe.pipeline Q.fits U.fits out/prefix --phi-max 1000 --dphi 1
+\end{shellblock}
+
+\paragraph{Building these notes.} The command \texttt{python notes/sync\_code.py} copies every code listing, runs every program whose output is quoted, and copies the figures into \repo{notes/}; \texttt{latexmk} in \repo{notes/} then compiles the notes with XeLaTeX. For Overleaf, upload the contents of \repo{notes/} after running the script. Continuous integration checks that the listings and outputs in the notes match the repository.
+
+% ------------------------------------------------------------------
+\chapter{Prompt library}
+\label{app:prompts}
+
+Every template in \repo{prompts/} has five parts: purpose, when to use, template text with placeholders, a table of what to check in the output, and a worked example applied to the RM-synthesis pipeline. Each worked example was given to an AI agent that had not seen the library, and the results are recorded in \repo{prompts/EVALUATION.md}.
+
+\begin{center}\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{30mm}>{\raggedright\ttfamily\arraybackslash}p{46mm}>{\raggedright\arraybackslash}p{70mm}@{}}
+\toprule
+Folder & \normalfont Template & Use it to \\
+\midrule
+\endhead
+02-specification & scientific-function-spec & specify a function completely before it is written \\
+ & conventions-block & state a project's conventions once, for every request \\
+ & assumptions-first & obtain the model's assumptions before any code \\
+ & decompose-task & split a pipeline into separately verifiable steps \\
+03-generation & equation-to-code & implement an equation with a term-by-term account \\
+ & paper-to-code & implement a method from a supplied excerpt, not from memory \\
+ & pseudocode-to-code & translate pseudocode and mark every deviation \\
+ & extend-existing-code & add one capability without changing existing behaviour \\
+ & legacy-translation & port IDL, Fortran or MATLAB and verify numerically \\
+ & visualisation-spec & specify a figure by content, units and conventions \\
+ & use-pasted-documentation & restrict a model to the documented API of the installed version \\
+04-debugging & traceback-diagnosis & diagnose a runtime error before changing code \\
+ & minimal-repro-hypotheses & obtain ranked causes and experiments for a silent error \\
+ & silent-error-audit & check code line by line against stated conventions \\
+05-testing & ground-truth-test & obtain tests with independent expected values \\
+ & edge-case-tests & test zero signal, flags and other boundaries \\
+ & property-based-tests & state properties over a whole parameter range \\
+ & review-ai-written-tests & find tests that cannot fail \\
+ & mutation-check & show that a test suite detects plausible errors \\
+06-refactoring & vectorise-with-shapes & replace loops by array operations, with shape comments \\
+ & block-processing & process data larger than memory \\
+ & docstrings-with-units & document units derived from the code, not guessed \\
+ & input-validation & reject wrong input at the module boundary \\
+ & reproducibility-audit & check seeds, versions, commands and provenance \\
+07-agentic & plan-only-request & obtain a plan and stop the agent (Checkpoint~1) \\
+ & diff-review & review an agent's change from the evidence (Checkpoint~2) \\
+ & hpc-batch-script & write a Slurm script without invented cluster values \\
+08-review & scientific-code-review & review physics, units, shapes, missing data, numerics and tests \\
+ & assumption-audit & make mathematical and statistical assumptions explicit \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+% ------------------------------------------------------------------
+\chapter{Skills library}
+\label{app:skills}
+
+Each skill in \repo{skills/} is a folder with a \repo{SKILL.md} file, reference documents, and an acceptance task in \repo{eval/} with an automated check and fixtures of correct and plausible wrong solutions. The results of agent runs with each skill are recorded in \repo{skills/EVALUATION.md}.
+
+\begin{center}\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{22mm}>{\raggedright\ttfamily\arraybackslash}p{44mm}X@{}}
+\toprule
+Domain & \normalfont Skill & What it enforces \\
+\midrule
+general & ground-truth-testing & independent expected values, derived tolerances, mutation checks \\
+general & paper-to-code & implementation from supplied equations only, cited line by line \\
+astronomy & units-safe-astropy & Quantities at boundaries, explicit conversion, rejection of unitless input \\
+astronomy & fits-wcs-handling & WCS for all coordinates, axis order, spectral and STOKES axes \\
+radio astronomy & polarisation-conventions & $P = Q + \mathrm{i}U$, two-argument arctangent, IAU angle, RM sign, de-rotation \\
+radio astronomy & rm-synthesis & $\lsqz$, flags, peak finding, noise and uncertainty, channel width \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A tool that supports skills reads the description at the top of each \repo{SKILL.md} and loads the full text when a task matches. For other tools, paste the contents of \repo{SKILL.md} at the start of a conversation, or reference it from \repo{AGENTS.md}.
+
+% ------------------------------------------------------------------
+\chapter{Glossary}
+\label{app:glossary}
+
+\begin{description}[style=nextline, leftmargin=0pt, itemsep=3pt]
+\item[Agent (coding agent)] An AI tool that reads and edits files and runs commands in a loop, observing results until it judges a task complete.
+\item[Broadcasting] NumPy's rules for combining arrays of different shapes, comparing axes from the last one backwards.
+\item[Context window] The amount of text a language model processes at once: instructions, files, tool output and conversation.
+\item[Diff] A listing of the lines added, removed and changed between two versions of files.
+\item[Edge case] An input at the boundary of what code handles, such as empty, fully flagged or zero-signal data.
+\item[Faraday depth ($\phi$)] The line-of-sight integral $0.812\int n_\mathrm{e} B_\parallel\,\mathrm{d}l$ from a point to the observer, in \si{\radian\per\metre\squared}.
+\item[Faraday dispersion function (FDF)] The complex polarised intensity per unit Faraday depth; its reconstruction from data by RM synthesis.
+\item[Faraday-thin source] A source whose emission occupies a single Faraday depth, much narrower than the RMSF.
+\item[Fixture] In pytest, a function that provides a value to the tests that name it as an argument.
+\item[Ground-truth test] A test that simulates data with known parameters and checks that the code recovers them.
+\item[Instruction file] A file, such as \repo{AGENTS.md}, that a coding tool reads at the start of every session.
+\item[Memory mapping] Access to a file on disk as if it were an array in memory, reading only the parts accessed.
+\item[Mutation testing] Deliberately changing code to check that the test suite detects the change.
+\item[Prompt injection] Instructions placed in content that an AI tool reads, intended to redirect it.
+\item[Property-based test] A test that states a property for a range of inputs and checks it on many generated inputs.
+\item[Regression test] A test that compares the output with stored output of an earlier, reviewed version.
+\item[RM synthesis] The reconstruction of the Faraday dispersion function from $Q$ and $U$ measured at many wavelengths.
+\item[RMSF] Rotation-measure spread function: the response of RM synthesis to a source of unit amplitude at $\phi = 0$.
+\item[Rotation measure (RM)] The slope of polarisation angle against $\lsq$ for a Faraday-thin source; its Faraday depth.
+\item[Silent error] An error that produces a wrong result without any warning or exception.
+\item[Skill] A folder of instructions, with a description of when to use them, that a coding agent loads when a task matches.
+\item[Stokes parameters] $I$, $Q$, $U$, $V$: total intensity, two linear polarisation components, circular polarisation.
+\item[Tautological test] A test whose expected value comes from the code under test, so that it cannot fail.
+\item[Vectorisation] Replacing explicit loops by operations on whole arrays, executed in compiled code.
+\item[WCS] World Coordinate System: the FITS convention relating pixel indices to sky and spectral coordinates.
+\end{description}

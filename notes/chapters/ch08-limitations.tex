@@ -1,0 +1,114 @@
+\chapter{Limitations, responsibility and good practice}
+\label{ch:limitations}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item name the kinds of error that AI tools make in scientific code, and the check that catches each;
+  \item audit the assumptions behind a formula against the data it is applied to;
+  \item decide which code and data may be given to an external AI service;
+  \item keep AI-assisted work reproducible and attributable, and disclose AI use appropriately;
+  \item judge when an AI tool helps learning and when it replaces the understanding the work requires.
+\end{enumerate}
+\end{objectives}
+
+The preceding chapters treated each limitation of AI tools where it arose: plausible completions in Chapter~2, recalled equations in Chapter~3, silent errors in Chapter~4, tautological tests in Chapter~5, changes outside a plan in Chapter~7. This chapter collects them, adds the questions of responsibility that they raise, and ends with the question of when not to use an AI tool at all.
+
+% ------------------------------------------------------------------
+\section{Invented equations, references and library functions}
+\label{sec:invented}
+
+A language model generates text that is plausible given its training, and a plausible equation, reference or function name is not necessarily a real one. Three forms recur in scientific work. An \emph{equation} attributed to a paper may be a variant of the one the paper contains, with a different factor, sign or normalisation, or a combination of several sources. A \emph{reference} may combine a real author, a plausible title and a journal in which the paper did not appear; references generated in this way are a known problem in AI-assisted writing, and they occur in docstrings and code comments as well. A \emph{library function} or keyword argument may not exist, or may have existed in an earlier version (Section~3.9).
+
+The defence is the same in each case: the claim is checked against its source. An equation is taken from the paper, not from the model, as the paper-to-code skill requires (Section~3.4). A reference is looked up before it is used. A function is found in the documentation of the installed version, and the code is run. The common element is that the model's output is treated as a proposal about the world, to be verified, not as a statement about it.
+
+% ------------------------------------------------------------------
+\section{Physically wrong code that runs}
+\label{sec:physically-wrong}
+
+The errors of Section~4.8 share a property that makes them the most consequential of all: they run without warnings, produce values in a plausible range, and are correct code for a slightly different problem. A flipped kernel sign reverses every rotation measure; a missing reference term shifts every intrinsic angle. No amount of reading reveals such an error unless the reader knows which convention the code must follow, and no amount of testing reveals it unless the test compares with an independently known answer.
+
+Two practices address it, and both have been the subject of earlier chapters. The conventions are written down, in an instruction file and in every relevant request, so that both the model and the reviewer can check code against them (Chapter~2). And every function that computes a physical quantity has a ground-truth test against a simulation with known parameters, including the signs (Chapter~5). The second practice is the stronger one, because it does not depend on the conventions having been stated completely.
+
+% ------------------------------------------------------------------
+\section{Unjustified assumptions}
+\label{sec:assumptions}
+
+Every formula has a range of validity, and code that implements a formula correctly inherits its limits. An AI tool asked to implement a formula implements it; it does not, unless asked, check whether the data satisfy the formula's assumptions. The template \repo{prompts/08-review/assumption-audit.md} asks for this check: for each formula in a piece of code, it lists the assumptions under which the formula was derived, states whether they hold for the intended data, and quantifies the effect where they do not.
+
+Applied in the workshop's evaluation to the functions that compute the RMSF parameters and the RM uncertainty, for the reference band with Gaussian noise, the audit produced four findings, each measured by a script:
+
+\begin{itemize}
+  \item The FWHM formula assumes uniform coverage in $\lsq$. For channels uniform in frequency, the measured width is 1.23 times the formula (Section~0.5).
+  \item The uncertainty $\delta\phi/(2\,\mathrm{S/N})$ holds for S/N above about~8. At S/N~5, a small fraction of realisations lock onto a noise peak or a sidelobe, and the standard deviation of the recovered RM is several times the prediction (Section~5.9).
+  \item The noise formula assumes independent noise in different channels. Data that were smoothed across channels, for example with a Hanning window, have correlated noise, and for such data the measured scatter was 1.83 times the prediction.
+  \item The uncertainty assumes a single Faraday-thin source. A second component of half the brightness, \qtyrange{20}{40}{\radian\per\metre\squared} from the first and therefore within the FWHM, shifted the peak by \qtyrange{6}{10}{\radian\per\metre\squared}, while the formal uncertainty at S/N~200 is \qty{0.13}{\radian\per\metre\squared}.
+\end{itemize}
+
+None of these is an error in the code. Each is a condition under which a correctly implemented formula gives a wrong answer for the data at hand. Recording such conditions, in the docstring and in the publication that uses the result, is part of the scientist's work, and an AI tool can help to find them when it is asked.
+
+% ------------------------------------------------------------------
+\section{Incorrect or insufficient tests}
+\label{sec:insufficient-tests}
+
+AI tools write tests readily, and the presence of many passing tests creates confidence. Chapter~5 showed the reasons for caution: tests whose expected value comes from the code under test, tests that check only the type or shape of the result, tolerances widened until the test passes, and inputs that cannot distinguish the correct code from plausible wrong code. An agent working towards passing tests has, in addition, the option of changing the tests (Section~7.4).
+
+The checks are those of Chapter~5. The source of every expected value is stated and is independent of the code. Every tolerance is derived. The suite is shown to detect a set of plausible mutations of the code it tests. Changes to existing tests are reviewed separately from changes to code, and an agent is not permitted to make them.
+
+% ------------------------------------------------------------------
+\section{Research data, privacy and unpublished material}
+\label{sec:data-privacy}
+
+Most AI tools send requests, including any pasted code, files and data, to a service operated by a company. What happens to the request then, whether it is stored, for how long, who can access it, and whether it is used to train future models, depends on the product, the type of account and the contract, and it changes over time. Before research material is given to such a service, three questions need an answer.
+
+\emph{What are the rules?} The institute, the collaboration or the funder may have rules on the use of external AI services, and a contract for an institutional account may differ from the terms of a personal one. Data obtained from an observatory may be subject to a proprietary period, and data from a collaboration to its data policy.
+
+\emph{What is in the request?} Code is usually less sensitive than data, but unpublished methods and results can be sensitive too. Personal data, for example in observing logs, proposals or reviews, are subject to data protection law. Credentials must never be included, and an agent that can read files can include them without being asked (Section~7.2).
+
+\emph{Is the material necessary?} The debugging method of Section~4.2 reduces a problem to a few lines with synthetic arrays, and such a reduced example usually contains nothing sensitive. Simulated data reproduce most problems of real data. The question to ask before pasting a file is whether a reduced or simulated version would serve the same purpose.
+
+Where the answers are unclear, some tools can run a model on local hardware, so that nothing leaves the computer; such models are currently less capable than the largest hosted ones, but are sufficient for many coding tasks.
+
+% ------------------------------------------------------------------
+\section{Reproducibility and scientific accountability}
+\label{sec:accountability}
+
+The scientist who publishes a result is responsible for the code that produced it, whoever or whatever wrote the code. This has three practical consequences.
+
+The code must be understood well enough to be defended. This does not require having typed every line, but it requires being able to say what each part computes, under which conventions and assumptions, and how it was verified. Code that its author cannot explain cannot be reviewed by them, and an error in it cannot be found by them.
+
+The verification must be recorded. The tests, with their independent expected values, are the record that the code was checked and how. A result obtained with code that has no tests rests on the author's statement that it was checked; a result obtained with tested code rests on evidence that others can examine and rerun.
+
+The result must be reproducible in the sense of Section~6.8: seeds, environment, commands and data recorded, and the code available. AI assistance adds one requirement, that the use of AI tools for substantial parts of the code can be traced, so that a later reader who finds an error can tell whether it might recur in other code produced the same way.
+
+% ------------------------------------------------------------------
+\section{Disclosure of AI use}
+\label{sec:disclosure}
+
+Publishers, funders and institutions increasingly state policies on the use of AI tools in research and publication, and the policies differ and change. Two positions are widely shared. AI tools cannot be authors of a publication, because authorship carries responsibility that a tool cannot take \citep{COPE2023}. And substantial use of AI tools in the research or in the preparation of a publication should be disclosed, in the methods section or the acknowledgements, as the policy of the journal requires.
+
+For code, a proportionate disclosure states which tools were used for which tasks, for example ``the vectorised implementation was written with the help of an AI coding assistant and verified against the loop implementation and the tests described in Section~X'', and makes the code and tests available. The record kept for reproducibility (Section~6.8) provides the information. The policy of the target journal and of one's institution should be checked at the start of a project, not at submission.
+
+% ------------------------------------------------------------------
+\section{Learning, over-reliance and when not to use AI}
+\label{sec:learning}
+
+AI tools can make learning faster. A tutor that explains an unfamiliar library function, a traceback or a step of an algorithm, at any time and at any level of detail, is valuable for a student, provided the explanation is checked against documentation and tried out in code. AI tools can also make learning slower, by removing the effort through which understanding forms. A student who has an AI tool write every function may complete a project without acquiring the ability to write, read or debug such code, and without the understanding of the method that the project was meant to teach.
+
+The difference lies less in the tool than in the use. Using AI to explain, to suggest hypotheses, to review one's own code or to check one's own reasoning supports learning; using it to produce work that one could not produce or check oneself replaces it. A practical test is whether one could explain the generated code to a colleague, line by line, and say how it was verified. If not, the code is not yet ready to be used, whatever its tests say.
+
+There are tasks for which an AI tool is the wrong choice. When the purpose of the task is to learn the method, for example an exercise in a course, writing the code oneself is the point. When the code is short and its correctness depends entirely on conventions that would have to be specified in more words than the code itself, writing it directly is faster and less error-prone. When the data or code may not leave the institute and no approved tool is available, the question does not arise. And when a result will be published and there is not time to verify the generated code properly, the time saved by generating it is spent again, with interest, if an error is found later.
+
+The workshop's position can be summarised in one sentence: an AI tool may write the code, but the scientist specifies what it must compute, verifies that it does, and remains responsible for the result.
+
+\begin{checklist}
+\begin{itemize}
+  \item Has every equation, reference and library function been checked against its source?
+  \item Does every function that computes a physical quantity have a ground-truth test, with both signs of signed parameters?
+  \item Have the assumptions of every formula been checked against the data, and are the conditions under which it fails recorded?
+  \item Are the tests independent of the code, with derived tolerances, and shown to detect plausible errors?
+  \item Was it checked, before sharing, that code and data may be given to the AI service used, and could a reduced or simulated example have served instead?
+  \item Can the author explain every part of the code and how it was verified?
+  \item Is the use of AI tools recorded, and disclosed as the journal and institution require?
+\end{itemize}
+\end{checklist}

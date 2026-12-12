@@ -1,3 +1,3 @@
-bare float 1400    -> TypeError: freq must be an astropy Quantity, e.g. freq * u.Hz
-21 cm (a length)   -> UnitConversionError: 'cm' (length) and 'Hz' (frequency) are not convertible
+bare float 1400    -> TypeError: freq must be an astropy Quantity with a frequency unit, e.g. freq * u.Hz; got ndarray without a unit
+21 cm (a length)   -> UnitConversionError: freq must have a frequency unit (e.g. Hz, MHz, GHz); got unit 'cm' (length)
 1400 MHz           -> 0.0459 m2

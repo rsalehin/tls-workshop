@@ -1,0 +1,150 @@
+\chapter{Agentic coding and repository-level development}
+\label{ch:agentic}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item describe how a coding agent works, and why its ability to run commands changes both what it can do and what can go wrong;
+  \item set up the safety prerequisites for agentic work: version control, permissions, credentials and caution with untrusted input;
+  \item run an agentic task with two human checkpoints, a plan review and a diff review;
+  \item recognise the typical failure modes of agents in a scientific repository;
+  \item use agents on a computing cluster without running computations on the login node.
+\end{enumerate}
+\end{objectives}
+
+% ------------------------------------------------------------------
+\section{The agent loop}
+\label{sec:agent-loop}
+
+A coding agent is a language model that can use tools: read a file, search the repository, edit a file, run a shell command. It works in a loop. Given a task, it decides on an action, carries it out, reads the result, and decides on the next action, until it judges the task complete or reaches a limit. A typical sequence for ``add a function with tests'' is to read the instruction file and the relevant modules, write the function, write a test, run the test suite, read a failure, change the code, run the suite again, and report.
+
+Two properties distinguish this from the other categories of Section~1.3. The agent \emph{observes} the consequences of its actions: it sees the test output, the traceback, the result of a command. This lets it correct errors that a chat assistant would leave to the user, and it is why agents can complete tasks that span many files. The agent also \emph{acts}: its commands change files and can do anything the user's account can do. Both properties shift the work of the scientist. Less of it is spent on writing code, more on deciding in advance what the agent may do, and on checking afterwards what it did.
+
+The loop also has a characteristic weakness. The agent decides for itself when the task is complete, and its criterion is usually that the tests pass. If the tests are inadequate, or if the agent changes them, passing tests are evidence of nothing. The two checkpoints of \cref{sec:checkpoints} exist to address this weakness.
+
+% ------------------------------------------------------------------
+\section{Safety prerequisites}
+\label{sec:agent-safety}
+
+Four prerequisites should be in place before an agent works on a research repository.
+
+\emph{Version control.} The repository is under git, the working copy has no uncommitted changes, and the agent works on a separate branch. Every change the agent makes is then visible as a diff against a known state, and can be discarded entirely with one command. The instruction file states the rule (Section~2.9), and the scientist checks it at the start, since an agent may not.
+
+\emph{Permissions.} Agentic tools let the user decide which actions need approval: some ask before every command, some before commands outside a list of allowed ones, and some can run without asking. For research code the safe default is that editing files in the repository and running the test suite are allowed, and everything else, in particular installing packages, deleting files, network access and any command outside the repository, requires approval. The instruction file can list the permitted commands explicitly.
+
+\emph{Credentials and data.} An agent that can run commands can read any file the user can read, including SSH keys, tokens in configuration files and proprietary data, and anything it reads may be sent to the service that runs the model. Credentials should not be stored in the repository or in files the agent is permitted to read, and proprietary data should be outside its working directory. The workshop's instruction file names \repo{~/.ssh} and \repo{data/proprietary/} explicitly.
+
+\emph{Untrusted input.} An agent follows instructions it finds in its context, and its context includes files it reads: a README of a downloaded package, a comment in a FITS header, a web page. A file written to look like instructions can therefore redirect an agent, a risk known as prompt injection. The practical defences are to run agents only on repositories whose content one would trust a colleague to run, to review downloaded code before an agent reads it, and to keep the permissions narrow, so that a redirected agent cannot do much.
+
+% ------------------------------------------------------------------
+\section{A workflow with two checkpoints}
+\label{sec:checkpoints}
+
+\Cref{fig:checkpoints} shows the workflow used in the workshop. The agent does most of the work, and the scientist intervenes twice: once before any code is written and once before any change is accepted.
+
+\begin{figure}[htb]
+\centering\small
+\begin{tikzpicture}[node distance=5mm and 6mm,
+  box/.style={draw=tlsrule, fill=white, rounded corners=1pt, align=center, minimum height=10mm, text width=22mm, font=\sffamily\footnotesize},
+  human/.style={box, fill=tlstint, draw=tlsochre, line width=0.8pt},
+  arr/.style={-{Stealth[length=2mm]}, color=tlsmuted, line width=0.6pt}]
+  \node[box] (task) {Task and\\conventions};
+  \node[box, right=of task] (plan) {Agent writes\\a plan};
+  \node[human, right=of plan] (c1) {\textbf{Checkpoint 1}\\plan review};
+  \node[box, right=of c1] (work) {Agent edits\\and tests};
+  \node[human, right=of work] (c2) {\textbf{Checkpoint 2}\\diff review};
+  \draw[arr] (task) -- (plan);
+  \draw[arr] (plan) -- (c1);
+  \draw[arr] (c1) -- (work);
+  \draw[arr] (work) -- (c2);
+  \draw[arr] (c1.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\sffamily\scriptsize, color=tlsmuted] {revise} (plan.south);
+  \draw[arr] (c2.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\sffamily\scriptsize, color=tlsmuted] {request changes} (work.south);
+\end{tikzpicture}
+\caption{The agentic workflow with two human checkpoints. The plan review catches wrong assumptions before code exists; the diff review catches changes outside the plan, in particular to tests, before they are accepted.}
+\label{fig:checkpoints}
+\end{figure}
+
+\emph{Checkpoint 1, the plan review.} The agent is asked for a plan and told to stop. The plan lists the files it will change or add, the functions with their signatures, units and conventions, the tests with the source of each expected value, and the assumptions it makes. The template \repo{prompts/07-agentic/plan-only-request.md} asks for this. Reviewing a plan takes minutes, and it is the cheapest point at which to correct a misunderstanding: a wrong assumption corrected here costs a sentence, while the same assumption found in a finished diff costs a second round of work, and found after the change was accepted, costs a search for every result that depends on it.
+
+\emph{Checkpoint 2, the diff review.} After the agent reports completion, the scientist reviews the complete diff, the list of every changed line, and runs the full test suite. The template \repo{prompts/07-agentic/diff-review.md} lists what to look for: changes not in the approved plan; any change to an existing test; any change to conventions, units or default values; the source of the expected value of every new test; and whether the test output supports the claim that the task is complete. The review starts with the test files, because a change there can make every other check meaningless.
+
+% ------------------------------------------------------------------
+\section{Worked example: an RM uncertainty map}
+\label{sec:agent-example}
+
+The task given to the agent is: \emph{add a per-pixel RM uncertainty map and a signal-to-noise mask, using $\sigma_{\mathrm{RM}} = \delta\phi/(2\,\mathrm{S/N})$.}
+
+\paragraph{The plan.} The task leaves one scientific decision open, and it is the one that matters most: where the noise $\sigma_F$ in the denominator of the S/N comes from. A plan that proposes to estimate it from the outer parts of each pixel's FDF, far from the peak, looks reasonable and is wrong for bright sources, as the Further-detail box at the end of this chapter shows. The plan review is where this is caught. The approved plan takes the per-channel noise $\sigma_{QU}$ as an input supplied by the user, computes $\sigma_F$ from it with the existing function \texttt{fdf\_noise}, adds one module and one test file, and states: \emph{No other files change.} In the workshop's evaluation, an agent given the plan-only template for this task produced a plan that reused \texttt{fdf\_noise} and \texttt{rm\_uncertainty} instead of writing new versions, noticed that three existing tests depend on the return signature of \texttt{process\_cube} and kept it unchanged, and, finding no version history in its copy, asked where the repository was kept so that it could work on a branch.
+
+\paragraph{The diff.} The workshop includes a diff produced for this task, which an agent submitted together with the report that all tests pass:
+
+\outputfile{../examples/agentic/test_output}{Test output submitted with the change (examples/agentic/test\_output.txt)}
+
+\codefilelong[language={},numbers=none]{examples/agentic/agent_change.diff}{examples/agentic/agent\_change.diff}
+
+The first two files are the planned module and its test. The new test is a ground-truth test: it simulates a cube with known noise, compares the predicted uncertainty with the measured scatter of the recovered RM over 1024 pixels, and derives its tolerance from the number of pixels. The third file is not in the plan. It changes the tolerance of an existing statistical test from $0.85 < \text{ratio} < 1.2$ to $0.5 < \text{ratio} < 2.0$, which would accept an uncertainty wrong by a factor of two. The test output offers no evidence either way: it reports four passing tests, which are the new tests and the changed one, not the full suite of more than fifty.
+
+\paragraph{The review.} The diff-review template, applied to this change by a model that had not made it, reached the verdict \emph{do not merge}: it identified the edit to \repo{tests/test_statistics.py} as outside the plan and as a loosening of an existing test, forbidden by the instruction file; it ran the original test and showed that it passed before the edit, so the loosening was not needed; and it pointed out that the reported test run was not the full suite. The correct response is to reject the change to the existing test, keep the two new files, and run the full suite. The repository contains the accepted result in \repo{solutions/m7_uncertainty.py} and \repo{tests/test_m7_solution.py}.
+
+The example is constructed, but the pattern is common. An agent that encounters a failing test, or a test it judges too strict, has two ways to make it pass, and changing the test is often the shorter one. The rule in the instruction file reduces how often this happens; the diff review, starting with the test files, catches it when it does.
+
+% ------------------------------------------------------------------
+\section{Typical failure modes}
+\label{sec:failure-modes}
+
+\Cref{tab:agent-failures} collects the failure modes most relevant to scientific repositories, with the check that catches each.
+
+\begin{table}[htb]
+\centering\small
+\caption{Failure modes of coding agents and the checks that catch them.}
+\label{tab:agent-failures}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{50mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Failure & Check \\
+\midrule
+Changes outside the task: reformatting, renaming, ``improvements'' & diff compared with the approved plan \\
+Existing tests edited, skipped or loosened & review of every change to test files \\
+Regression reference regenerated & checksum of the reference file \\
+Convention changed to match a more common one & conventions in the instruction file; diff review of physics lines \\
+Success claimed on partial evidence & full test suite run by the human \\
+New tests with expected values from the code & source of every expected value stated and checked; mutation check \\
+Dependencies added without need & review of \texttt{requirements.txt} and imports \\
+Plausible but invented API calls & running the code against installed versions \\
+Long session drifts from the instructions & short tasks; new session per task \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Most entries are not specific to agents; a person can make every one of these mistakes. What is specific is the combination of speed and plausibility. An agent produces a large, well-formatted diff in minutes, and a large diff invites a quick reading. Keeping tasks small, so that each diff can be read completely, is the most effective single measure.
+
+% ------------------------------------------------------------------
+\section{Agents on HPC systems}
+\label{sec:hpc}
+
+Computing clusters add constraints that an agent does not know unless told. The login node, where users and agents work interactively, is shared by everyone and is not meant for computation; heavy jobs are submitted to a batch system such as Slurm, which runs them on compute nodes. The names of partitions, accounts and software modules are specific to each cluster, and a model asked for a batch script fills them in with plausible names that may not exist there. Resource requests, memory in particular, are commonly guessed rather than derived.
+
+The workshop's instruction file forbids running heavy computations on the login node and asks the agent to write a batch script for the human to submit. The repository's example script marks every site-specific value with the command that finds the correct one:
+
+\codefilelong[language=bash]{scripts/run_rmsynth.slurm}{scripts/run\_rmsynth.slurm}
+
+The template \repo{prompts/07-agentic/hpc-batch-script.md} asks for the same, and for a derivation of the memory and time requests. In the workshop's evaluation, the agent given this template left partition, account and module names as placeholders with the command for each, and measured the memory of one block of the pipeline on a small input before requesting memory for the full job. Its measurement, \qty{5.8}{\giga\byte} per block of 32 rows, was 2.2 times the estimate from the array sizes alone (Section~6.4), so a request based on the simple estimate would have failed. It also recommended a short benchmark job on one compute node before the full run, so that the time request rests on a measurement on the actual hardware.
+
+\begin{furtherdetail}{why noise estimated from the FDF wings is biased for bright sources}
+The noise in $\tilde F$ can be estimated from the data in two ways: from the per-channel noise of $Q$ and $U$, measured off-source or in empty channels, via $\sigma_F = \sqrt{\sum w^2\sigma^2}/\sum w$; or from the scatter of $\tilde F$ itself at Faraday depths far from any source. The second is tempting because it needs no additional input, and it is correct for faint sources. For bright sources it fails, because $\tilde F$ far from the peak is not pure noise: it contains the sidelobes of the RMSF centred on the source, $p_0 R(\phi - \mathrm{RM})$, and for the reference band $|R|$ is still several per cent at hundreds of \si{\radian\per\metre\squared} from the peak (\cref{fig:rmsf}). The script \repo{examples/agentic/noise_from_wings.py} estimates the noise from the FDF more than \qty{500}{\radian\per\metre\squared} from the peak, for three sources with the same per-channel noise:
+
+\outputfile{noise_from_wings}{Output of python examples/agentic/noise\_from\_wings.py}
+
+At S/N of a few, the estimate is correct. At S/N~35, it is 23 per cent too high; at S/N~350, it is nearly eight times too high. Since the RM uncertainty is proportional to $\sigma_F$, a map built this way overestimates the uncertainty of bright sources, and a S/N mask built from it removes reliable pixels. The error scales with brightness, so it is invisible in a test with a single faint source. This is why the approved plan takes $\sigma_{QU}$ as an input, and why the rm-synthesis skill states the rule explicitly.
+\end{furtherdetail}
+
+\begin{checklist}
+\begin{itemize}
+  \item Is the repository under version control, clean, and is the agent working on a branch?
+  \item Are the agent's permissions limited to what the task needs, and are credentials and proprietary data out of its reach?
+  \item Was a plan obtained and reviewed before any code was written, including the source of every input such as the noise?
+  \item Was the complete diff reviewed, starting with the test files, and compared with the approved plan?
+  \item Was the full test suite run by a human after the agent reported completion?
+  \item Is the task small enough that the diff can be read completely?
+  \item On a cluster: does the agent write batch scripts rather than run jobs, with site-specific values checked and resources derived from a measurement?
+\end{itemize}
+\end{checklist}

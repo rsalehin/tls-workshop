@@ -17,6 +17,9 @@ def simulate_faraday_thin(
 ):
     """Stokes Q and U of a single Faraday-thin source.
 
+    Model (conventions of AGENTS.md): P = Q + iU = p0 exp[2i (chi0 + rm
+    lambda^2)], evaluated at each channel frequency or averaged over it.
+
     Parameters
     ----------
     freq : Quantity, shape (nchan,)
@@ -28,7 +31,8 @@ def simulate_faraday_thin(
     rm : float
         Faraday depth, rad m^-2.
     sigma : float
-        Gaussian noise added independently to Q and U.
+        Standard deviation of Gaussian noise added independently to Q and
+        U in every channel; same unit as p0.
     rng : numpy.random.Generator, optional
         Seeded generator for the noise; required when ``sigma > 0``.
     channel_width : Quantity, scalar or shape (nchan,), optional
@@ -39,6 +43,11 @@ def simulate_faraday_thin(
     n_sub : int
         Number of sub-frequencies per channel for the average (midpoint
         rule; the error falls as 1 / n_sub**2).
+
+    Returns
+    -------
+    q, u_ : ndarray of float, shape (nchan,)
+        Stokes Q and U, in the unit of p0.
     """
     if channel_width is None:
         l2 = freq_to_lambda_sq(freq).to_value(u.m**2)  # (nchan,)

@@ -55,9 +55,9 @@
 \titleformat{\chapter}[display]
   {\headingfont\color{tlsnavy}}
   {\normalfont\sffamily\small\color{tlsochre}\addfontfeatures{LetterSpace=12}%
-   CHAPTER \thechapter}
+   \MakeUppercase{\chaptertitlename}\ \thechapter}
   {6pt}
-  {\fontsize{26}{31}\selectfont}
+  {\fontsize{26}{31}\selectfont\raggedright\hyphenpenalty=10000\exhyphenpenalty=10000}
   [{\vspace{8pt}\color{tlsochre}\rule{28mm}{1.2pt}}]
 \titlespacing*{\chapter}{0pt}{-8mm}{14mm}
 \titleformat{\section}{\headingfont\fontsize{15.5}{19}\selectfont\color{tlsnavy}}
@@ -170,3 +170,15 @@
 \renewcommand{\thefigure}{\thechapter.\arabic{figure}}
 \renewcommand{\thetable}{\thechapter.\arabic{table}}
 \renewcommand{\theequation}{\thechapter.\arabic{equation}}
+% simple diagrams drawn in the text (Chapter 7)
+\RequirePackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+% long tables (appendices) and shell commands
+\RequirePackage{longtable}
+\newtcblisting{shellblock}[1]{tlscode, unbreakable,
+  listing options={style=py, language=bash, numbers=none},
+  left=6pt, title={\ttfamily\footnotesize #1}}
+% allow line breaks after underscores in long identifiers such as
+% \texttt{simulate\_faraday\_thin}
+\AtBeginDocument{\let\tlsoldus\_\renewcommand{\_}{\tlsoldus\allowbreak}}
+\setlength{\emergencystretch}{3em}

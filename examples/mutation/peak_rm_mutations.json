@@ -1,0 +1,27 @@
+[
+ {
+  "name": "offset-sign",
+  "old": "        offset = np.where(denom != 0, 0.5 * (a0 - a2) / denom, 0.0)",
+  "new": "        offset = np.where(denom != 0, 0.5 * (a2 - a0) / denom, 0.0)"
+ },
+ {
+  "name": "no-grid-step",
+  "old": "    rm = phi[i] + offset * dphi",
+  "new": "    rm = phi[i] + offset"
+ },
+ {
+  "name": "clipped-index",
+  "old": "    rm = phi[i] + offset * dphi",
+  "new": "    rm = phi[i_in] + offset * dphi"
+ },
+ {
+  "name": "nan-in-argmax",
+  "old": "    i = np.argmax(np.where(np.isfinite(amp), amp, -np.inf), axis=0)",
+  "new": "    i = np.argmax(amp, axis=0)"
+ },
+ {
+  "name": "height-coeff",
+  "old": "a1 - 0.25 * (a0 - a2) * offset",
+  "new": "a1 - 0.5 * (a0 - a2) * offset"
+ }
+]

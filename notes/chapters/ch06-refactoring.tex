@@ -1,0 +1,138 @@
+\chapter{Refactoring and optimisation}
+\label{ch:refactoring}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item explain why a test suite must exist before code is refactored, and which tests protect which properties;
+  \item measure where a program spends its time before changing it;
+  \item replace nested loops by array operations, and check that the result is unchanged;
+  \item estimate the memory a computation needs, and process data larger than memory in blocks;
+  \item turn notebook code into a package with documentation, input validation and reproducible results.
+\end{enumerate}
+\end{objectives}
+
+Refactoring means changing the structure of code without changing what it computes. AI tools are good at it: they can rewrite a loop as an array expression, split a long function, add docstrings or type hints, and do so across many files in minutes. The difficulty is the condition in the definition. A refactoring that changes the result is a new version of the method, introduced without a decision, and the scale at which AI tools refactor makes such changes easy to miss. Every section of this chapter therefore pairs a transformation with the check that shows the result is unchanged.
+
+% ------------------------------------------------------------------
+\section{Tests before refactoring}
+\label{sec:tests-first}
+
+A refactoring is safe only if a test suite exists that would detect a change in the result, and this suite must exist before the refactoring starts. Three kinds of test from Chapter~5 provide that protection. The regression test (Section~5.6) detects any change in the output for its reference case, to a tolerance of $10^{-10}$. The ground-truth and analytical tests detect changes that move the result away from the correct answer. And the edge-case tests detect changes in behaviour at the boundaries, which a refactoring changes more often than the main path: a rewrite that handles NaN differently, or that no longer returns NaN for a fully flagged input, passes every test of the typical case.
+
+The procedure is short. Run the full suite before the change and confirm that it passes. Make one refactoring at a time. Run the full suite again. If a test fails, the refactoring changed behaviour; the test is not edited to pass. When an AI agent does the refactoring, the same rule is in its instruction file (Section~2.9), and the diff is checked for changes to the test files before anything else (Section~7.3).
+
+% ------------------------------------------------------------------
+\section{Profiling before optimising}
+\label{sec:profiling}
+
+Optimising code that does not dominate the run time makes the code harder to read and the program no faster. Before any optimisation, a profiler measures where the time goes. Python's built-in \texttt{cProfile} counts calls and time per function. The workshop's starting point is the kind of first implementation that a person or an AI tool often writes, with explicit loops over pixels, Faraday depths and channels:
+
+\codefilelong{examples/profiling/loop_version.py}{examples/profiling/loop\_version.py}
+
+The script \repo{examples/profiling/benchmark.py} profiles it on a small cube of $64 \times 8 \times 8$ voxels and 201 Faraday depths, times the vectorised version on the same input, and compares the results:
+
+\outputfile{../timing/benchmark}{Output of python examples/profiling/benchmark.py (times vary between machines and runs)}
+
+Almost all the time is spent inside \texttt{rmsynth\_cube\_loops} itself, not in the functions it calls, which identifies the Python loop as the cost. The profile is the evidence on which the decision to vectorise rests. For a realistic cube of $512$ channels, $2048 \times 2048$ pixels and $2001$ Faraday depths, the loop version would perform $4 \times 10^{12}$ iterations of its innermost loop, which at the rate measured here would take about two months.
+
+% ------------------------------------------------------------------
+\section{Vectorisation}
+\label{sec:vectorisation}
+
+Vectorisation replaces explicit loops by operations on whole arrays, which NumPy executes in compiled code. For RM synthesis the essential observation is algebraic: for one pixel, the sum over channels for every Faraday depth is the product of a kernel matrix, with one row per depth and one column per channel, with the vector of $P$ values. Flattening the two sky axes into one pixel axis turns all pixels into columns of one matrix, and the whole computation becomes a single matrix product:
+
+\codefilelong{excerpts/rmsynth__rmsynth_cube.py}{rmpipe/rmsynth.py, function rmsynth\_cube}
+
+Each array is annotated with its shape, and the shape comment of the matrix product, \texttt{(nphi, nchan) @ (nchan, npix) -> (nphi, npix)}, states the whole algorithm. The function also changes two details relative to the loop version, which a review must notice and accept: it handles flagged voxels with per-voxel weights, and it computes $\lsqz$ as a weighted mean rather than a plain one. With uniform weights and no flags the two versions compute the same quantity, and the benchmark's last line shows that they agree to $5 \times 10^{-16}$, the rounding precision of float64.
+
+The template \repo{prompts/06-refactoring/vectorise-with-shapes.md} asks for exactly these elements: a vectorised version with a shape comment on every array, a statement of every difference in behaviour, and a comparison with the original on a test input whose axes all have different lengths (Section~4.4). In the workshop's evaluation, the model given this template wrote the matrix-product form, agreed with the loop version to $5 \times 10^{-16}$ on a cube of $201 \times 8 \times 9$, and reported, unprompted, that the requested output for the realistic cube would not fit into the stated \qty{32}{\giga\byte} of memory. That observation is the subject of the next section.
+
+% ------------------------------------------------------------------
+\section{Memory: memory-mapped files and block processing}
+\label{sec:memory}
+
+Fast code that needs more memory than the computer has does not run. The memory a computation needs can be estimated from the shapes of its arrays before anything is executed, and the estimate decides how the computation must be organised. For the realistic cube above, with float32 input and complex128 output:
+
+\begin{center}\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Array & Shape & Size \\
+\midrule
+$Q$ and $U$ on disk, float32 & $2 \times 512 \times 2048 \times 2048$ & \qty{17}{\giga\byte} \\
+the same in memory, float64 & $2 \times 512 \times 2048 \times 2048$ & \qty{34}{\giga\byte} \\
+full FDF, complex128 & $2001 \times 2048 \times 2048$ & \qty{134}{\giga\byte} \\
+three output maps, float64 & $3 \times 2048 \times 2048$ & \qty{0.1}{\giga\byte} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The full FDF does not fit on a typical compute node, and it is not needed: the pipeline keeps only the peak RM, the peak amplitude and the intrinsic angle of each pixel. Two techniques make the computation fit. The first is memory mapping. A memory-mapped array refers to a file on disk without reading it; reading happens only when, and only for the part that, the program accesses:
+
+\codefile{excerpts/io__open_qu.py}{rmpipe/io.py, function open\_qu}
+
+The second is block processing. The pipeline processes a few rows of the image at a time, computes the FDF of those rows only, reduces it at once to the three maps, and discards it before the next block:
+
+\codefilelong{excerpts/pipeline__process_cube.py}{rmpipe/pipeline.py, function process\_cube}
+
+The memory needed is now set by the block, not by the cube, and the parameter \texttt{rows\_per\_block} trades memory against the overhead of more iterations. The intrinsic angle is computed by evaluating $F$ at each pixel's own peak, which needs only the input block and not the FDF. A test in \repo{tests/test_ground_truth.py} runs the pipeline with blocks of seven rows on an image of 32, so that the last block is shorter than the others, a case in which an off-by-one error in the block boundaries would show.
+
+\begin{furtherdetail}{memory arithmetic for one block}
+A first estimate of the memory for one block of $B$ rows adds the input block in float64 and the FDF of the block: $2 \times 512 \times B \times 2048 \times \qty{8}{\byte}$ plus $2001 \times B \times 2048 \times \qty{16}{\byte}$, which is \qty{2.6}{\giga\byte} for $B = 32$. In the workshop's evaluation, an agent writing a batch script for this cube measured the peak memory of one block instead, and found \qty{5.8}{\giga\byte}, a factor 2.2 more. The difference consists of temporary arrays that NumPy creates within expressions: the per-voxel weights, the complex array $P$ and the product of weights and $P$, each of input size; a second FDF-sized array created by the division \texttt{(kernel @ ...) / wsum} while the first still exists; and, in \texttt{peak\_rm}, the modulus of the FDF and a copy with NaN replaced. The general lesson is that the memory of a NumPy expression is the sum of all arrays alive at its peak, including intermediate results, and the reliable figure is a measurement on one block, which then scales linearly with $B$ and with the image width. Where the remaining overhead matters, in-place operations (\texttt{np.divide(a, b, out=a)}) remove some temporaries. Two libraries go further. Numba compiles Python loops to machine code, so the loop version above can run at compiled speed without any temporary arrays, at the cost of an additional dependency and of code that only Numba can run. Dask splits arrays into blocks and schedules the computation across cores or nodes, which automates the block processing of this section for larger problems, at the cost of a second layer of abstraction whose memory behaviour must itself be understood.
+\end{furtherdetail}
+
+% ------------------------------------------------------------------
+\section{From notebook code to a package}
+\label{sec:package}
+
+Code written in a notebook, or in a single script that grows over time, mixes definitions with execution: a function is defined, called with particular data, modified and called again, and the state of the notebook depends on the order in which cells were run. Code in this form is hard to test, because tests need to import functions without running an analysis, and hard to reuse, because the functions depend on variables defined elsewhere.
+
+A package separates the two. The workshop's package \texttt{rmpipe} has one module per concern: \texttt{conversions} for units and angles, \texttt{rmsynth} for the method, \texttt{simulate} for test data, \texttt{io} for FITS files and \texttt{pipeline} for the command-line program. The functions take all their inputs as arguments and have no side effects other than their return values, except where reading and writing files is their purpose. The tests import them, the scripts in \repo{scripts/} and \repo{examples/} import them, and the notes include them, so there is exactly one implementation of each step. The file \repo{pyproject.toml} declares the package, its dependencies and the configuration of the test and formatting tools.
+
+AI tools can carry out this conversion well, because it is mostly mechanical: moving functions into modules, replacing global variables by arguments, adding imports. The risk is the one of every refactoring, that behaviour changes on the way. A notebook often contains the only record of how a result was obtained, including the parameters actually used. Before converting, the notebook's outputs for its original inputs are saved; after converting, the package must reproduce them, which is a regression test in the sense of Section~5.6.
+
+% ------------------------------------------------------------------
+\section{Documentation}
+\label{sec:documentation}
+
+For scientific code, a docstring has two duties beyond describing what a function does: it states the unit and the array shape of every argument and return value, and it states the conventions the function follows. The docstring of \texttt{simulate\_faraday\_thin} is an example:
+
+\codefilelong{excerpts/simulate__simulate_faraday_thin.py}{rmpipe/simulate.py, function simulate\_faraday\_thin}
+
+AI tools write docstrings readily, and they write them in a confident style, so a wrong unit in a docstring looks as authoritative as a correct one. A model writing a docstring infers units from names and context. If the code does not determine a unit, the model fills it in. The template \repo{prompts/06-refactoring/docstrings-with-units.md} therefore requires every unit to be derived from the code, and where the code does not determine it, to be marked \texttt{UNIT UNDETERMINED} rather than guessed. In the workshop's evaluation, the model applied this template to a function whose parameter was named \texttt{freq\_mhz} but whose arithmetic was correct only for input in hertz; it marked the input unit as undetermined and explained the contradiction between name and arithmetic. This is planted error~B2 of Chapter~4, found by a documentation task.
+
+Type hints, annotations such as \texttt{def f(x: float) -> float}, document the Python type of arguments and allow tools to check calls. They do not express physical units or array shapes, which is why the docstring remains necessary. The repository's \repo{README.md} gives installation, the commands to run the tests, the pipeline and the figure scripts, and a map of the repository.
+
+% ------------------------------------------------------------------
+\section{Error handling at the boundary}
+\label{sec:validation}
+
+Section~4.5 established the rule of validating units where data enter the code. The same applies to values: frequencies must be positive, cubes must have three axes, $Q$ and $U$ must have the same shape. A check at the boundary turns an error that would propagate silently into an exception with a message naming the cause. The template \repo{prompts/06-refactoring/input-validation.md} asks for all checks at the top of the function, before any computation, with one test per rejected case.
+
+In the workshop's evaluation, the model applying this template to \texttt{freq\_to\_lambda\_sq} found that the existing checks had gaps. A NaN frequency passed silently, because the check \texttt{np.any(freq <= 0)} is false for NaN: every comparison involving NaN is false. A complex frequency passed and produced a complex $\lsq$. And the messages did not name the argument or the offending values. The corrected check tests \texttt{\textasciitilde(freq > 0)}, which is true for NaN, and the function now reads:
+
+\codefilelong{excerpts/conversions__freq_to_lambda_sq.py}{rmpipe/conversions.py, function freq\_to\_lambda\_sq}
+
+The change was reviewed, its tests were added in \repo{tests/test_freq_validation.py}, and the full suite passed before it was merged. The NaN case illustrates a general pitfall worth checking in any validation code: a condition written to reject bad values must be written so that NaN counts as bad.
+
+% ------------------------------------------------------------------
+\section{Reproducibility}
+\label{sec:reproducibility}
+
+A result is reproducible if someone else, or the same person later, can obtain it again from the recorded code, data and commands. Four elements must be recorded, and AI-assisted work adds a fifth.
+
+\emph{Random numbers} come from generators whose seed is written in the code, as in \texttt{np.random.default\_rng(2026)}. Every test, figure and number in the workshop repository that involves noise follows this rule, and \texttt{simulate\_faraday\_thin} refuses to add noise without a generator supplied by the caller, so that an unseeded draw cannot occur by accident. \emph{The environment} is recorded as pinned versions of every package, in \repo{requirements.txt} and \repo{environment.yml}, together with the Python version; a result computed with one version of NumPy may differ in the last digits from one computed with another, and occasionally by more. \emph{Commands} are recorded so that every output can be traced to the command that made it; in the repository, the figures of these notes come from \repo{scripts/make_figures.py}, the code listings and program outputs from \repo{notes/sync_code.py}, and a check in continuous integration fails if the notes do not match the code. \emph{Data} are identified by their source and a checksum, as \repo{tests/data/README.md} does for the regression reference.
+
+The fifth element is the record of AI assistance. Which parts of the code were generated or substantially changed by an AI tool, with which prompt, should be recoverable, both for the scientific record (Section~8.7) and for practical reasons: a later reader who finds an error can then check whether the same prompt produced similar code elsewhere. Lightweight practices suffice: keep the prompts used for substantial code with the repository, as the prompt library does, and mark commits that contain AI-generated code, for example with a trailer line in the commit message. The template \repo{prompts/06-refactoring/reproducibility-audit.md} checks a repository against all five elements; in the workshop's evaluation, it found the unseeded noise path and the missing checksum mentioned above, both since corrected.
+
+\begin{checklist}
+\begin{itemize}
+  \item Did the full test suite, including regression and edge-case tests, pass before and after each refactoring, with no test changed?
+  \item Was the program profiled before it was optimised, and does the optimised version agree with the original on an input with axes of different lengths?
+  \item Is the shape of every array stated, and is every difference in behaviour between old and new version stated and accepted?
+  \item Was the memory of the computation estimated, and measured on one block, before running it on the full data?
+  \item Do docstrings state units, shapes and conventions derived from the code, not guessed?
+  \item Are inputs validated at the boundary, with NaN treated as invalid where it is?
+  \item Are seeds, package versions, commands, data checksums and the use of AI tools recorded?
+\end{itemize}
+\end{checklist}
