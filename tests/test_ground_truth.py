@@ -40,3 +40,13 @@ def test_cube_pipeline_recovers_rm_gradient(tmp_path, phi):
     # sigma_RM * lambda0^2 ~ 0.1 * 0.045 ~ 0.005 rad. Over 1024 pixels the
     # largest deviation reaches ~4 sigma; 0.03 rad is a 6-sigma bound.
     assert np.allclose(chi, 0.3, atol=0.03)
+
+
+def test_peak_interpolation_exact_for_parabola():
+    # Hand calculation: |F| sampled from a(phi) = 1 - (phi - 2.3)^2 / 100.
+    # Three-point parabolic interpolation is exact for a parabola, so the
+    # vertex (2.3, 1) is recovered to rounding precision.
+    phi = np.arange(10.0)
+    rm, amp = peak_rm(phi, 1.0 - (phi - 2.3) ** 2 / 100.0)
+    assert rm == pytest.approx(2.3, abs=1e-12)
+    assert amp == pytest.approx(1.0, abs=1e-12)
