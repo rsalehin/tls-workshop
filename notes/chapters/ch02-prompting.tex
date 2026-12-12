@@ -1,0 +1,243 @@
+\chapter{Prompting and context engineering}
+\label{ch:prompting}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item identify the decisions that a request for scientific code leaves open, and predict how a language model will fill them;
+  \item write a specification that fixes conventions, units, array shapes, edge cases and constraints;
+  \item supply existing code, documentation and error messages in a form that the model can use;
+  \item split a task into steps that can each be verified on their own, and obtain the model's assumptions and a verification plan before any code;
+  \item keep project conventions in an instruction file, and use the workshop's prompt and skills libraries.
+\end{enumerate}
+\end{objectives}
+
+A language model produces the continuation of its input that is most probable given its training. In conversation this property is easy to forget, because the answers read as if they were written by someone who understood the request. For scientific code, the consequence is concrete: every decision that the request does not make is made by the model, and it is made in the way that is most common in the code the model has seen. This chapter is about making those decisions in the request instead. The term \emph{context engineering} describes the same idea at a larger scale: arranging everything the tool sees, not only the request itself, so that the right decisions are already made when it starts.
+
+% ------------------------------------------------------------------
+\section{Plausible but incompatible code}
+\label{sec:underspecified}
+
+Consider the request \emph{``Write a Python function for RM synthesis.''} Any competent answer contains a kernel, a sum over channels and a grid of Faraday depths. It also contains a choice for each of the decisions in \cref{tab:open-decisions}, because code cannot be written without them.
+
+\begin{table}[htb]
+\centering\small
+\caption{Decisions left open by the request ``write a function for RM synthesis'', with the consequence of choosing differently from the rest of the project. The last column refers to the planted errors of Chapter~4.}
+\label{tab:open-decisions}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{34mm}>{\raggedright\arraybackslash}p{40mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Decision & Common alternatives & Consequence of a mismatch \\
+\midrule
+Sign of the kernel & $\mathrm{e}^{-2\mathrm{i}\phi\lsq}$, $\mathrm{e}^{+2\mathrm{i}\phi\lsq}$ & every RM reversed (B5) \\
+Variable of the kernel & $\lsq$, $\lambda$, $\nu$ & wrong RM, plausible value (B3) \\
+Reference $\lsqz$ & weighted mean, unweighted mean, none & wrong intrinsic angle (B7) \\
+Normalisation $K$ & $1/\sum w$, $1/N$, none & wrong amplitude when channels are flagged \\
+Units of the input & \si{\hertz}, \si{\mega\hertz}, \si{\metre\squared}, a \texttt{Quantity} & factor $10^{12}$ (B2) \\
+Flagged channels & NaN, a mask, zero values, not handled & NaN everywhere, or flags counted as signal (B4) \\
+Array shapes & \texttt{(nchan,)}, \texttt{(nchan, ny, nx)}, \texttt{(ny, nx, nchan)} & silent misalignment of axes (B1) \\
+Fully flagged input & NaN, zero, an exception & non-detections indistinguishable from missing data \\
+Implementation & loops, a matrix product & impractical run time on a cube \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Each alternative in the middle column is used somewhere in the literature or in public software, so each is a plausible completion. The model's choice may agree with the rest of the project, or it may not, and in either case the code runs. The answer is therefore \emph{plausible}, in that each line can be defended, and possibly \emph{incompatible}, in that it does not compute the same quantity as the code around it. Six of the eight planted errors in Chapter~4 are exactly such choices.
+
+A longer or more polite request does not help. What helps is a request that states each decision. The rest of this chapter goes through the kinds of information that do so, and Section~\ref{sec:side-by-side} puts them together.
+
+% ------------------------------------------------------------------
+\section{Scientific and mathematical context}
+\label{sec:sci-context}
+
+The first part of a specification says what the code is for and which method it follows, with a reference that fixes the method: a paper and equation number, or a section of documentation. A reference narrows the space of plausible completions, but it does not fix the conventions, for two reasons. The model may not reproduce the referenced equations correctly from memory (Section~3.4), and the reference may itself leave choices open or use a convention that the project does not.
+
+The conventions are therefore written out in full, in the form in which they apply to the code. For RM synthesis they are the six conventions of Section~0.6. The template \repo{prompts/02-specification/conventions-block.md} gives a block with headings for physics, units, arrays and numerics, to be filled in once per project and pasted into every request:
+
+\begin{prompt}{conventions block, as used in this workshop}
+Project conventions (apply to every line of code you write or review):
+
+Physics
+- P = Q + iU; polarisation angle chi = 0.5 * arctan2(U, Q), IAU convention
+  (from north through east), wrapped into (-pi/2, pi/2]
+- Faraday-thin source: P = p0 * exp(2i (chi0 + phi * lambda^2));
+  positive phi means a field pointing towards the observer
+- FDF kernel: exp(-2i phi (lambda^2 - lambda0^2)), K = 1 / sum(w),
+  lambda0^2 = weighted mean of lambda^2 over valid channels
+
+Units
+- frequencies are astropy Quantities; lambda^2 in m^2; phi in rad m^-2
+
+Arrays
+- cubes have shape (nchan, ny, nx); flagged data are NaN
+
+Numerics
+- compute in float64; random numbers from numpy.random.default_rng(seed)
+\end{prompt}
+
+Writing such a block is useful in itself, independent of any AI tool. It often shows that a convention has never been decided within a group, and that different members' code follows different ones.
+
+% ------------------------------------------------------------------
+\section{Inputs, outputs, units, types and shapes}
+\label{sec:interfaces}
+
+The second part of a specification describes the interface: for every argument and return value its name, its type, its array shape, its physical unit and the meaning of special values. For the one-dimensional RM synthesis, this reads:
+
+\begin{prompt}{interface section of a specification}
+Inputs:
+- q, u: float arrays, shape (nchan,), Jy/beam; NaN marks flagged channels.
+- lambda_sq: shape (nchan,), in m^2 (may be an astropy Quantity).
+- phi: shape (nphi,), rad m^-2, uniform grid.
+- weights: optional, shape (nchan,), default uniform.
+
+Outputs:
+- complex FDF of shape (nphi,), and lambda0^2 (float, m^2).
+\end{prompt}
+
+Shapes are written with named axes, \texttt{(nchan, ny, nx)} rather than ``three-dimensional'', because the order of the axes is the information that matters (Section~4.4). Units are written for every quantity, including dimensionless ones. The meaning of special values, here NaN for flagged channels, is part of the interface and not an implementation detail: it decides what the function does with real data.
+
+% ------------------------------------------------------------------
+\section{Existing code, documentation and error messages}
+\label{sec:supplying-context}
+
+A model writes code against an interface it can see. Code that must fit into an existing project therefore needs the relevant parts of that project in the request: the signatures and docstrings of the functions it will call, the function it will replace, an example of the data structure it will receive. Supplying the complete file is often better than an excerpt, because the imports and neighbouring functions show conventions that the excerpt omits, as the example of Section~1.5 showed.
+
+Library documentation needs particular care. A model's knowledge of a library comes from the versions that were current when its training data were collected, so it may use functions that have since been renamed, deprecated or removed, or that never existed (Section~3.9). When the exact behaviour matters, the relevant page of the documentation for the installed version should be pasted into the request, with the instruction to use only what it documents. The template \repo{prompts/03-generation/use-pasted-documentation.md} does this. In the workshop's evaluation, a model given incomplete documentation in this way stopped and named the three facts that were missing, rather than filling them in from memory; this is the intended behaviour.
+
+Error messages are supplied in full, with the complete traceback and the versions of the libraries involved (Section~4.3). A paraphrase such as ``I get a shape error'' removes exactly the information that identifies the cause.
+
+% ------------------------------------------------------------------
+\section{Implementation constraints}
+\label{sec:constraints}
+
+Constraints state how the code may be written: which libraries are allowed, which performance is required, how errors and edge cases are handled, and what documentation is expected. Without them, a model tends to produce the simplest implementation that works for one example, often with Python loops, and handles only the inputs it was shown. The constraints of the workshop's specification are:
+
+\begin{prompt}{constraints section of a specification}
+Constraints:
+- NumPy only; no Python loops over phi or channels (use a matrix product).
+- Flagged channels are excluded from the sums AND from lambda0^2.
+- If every channel is flagged, return NaN, not zero.
+- NumPy-style docstring with units and shapes.
+\end{prompt}
+
+The second constraint repeats a convention on purpose. A request that says only ``ignore NaN values'' is commonly met with \texttt{np.nansum}, which ignores NaN in the sums but still includes flagged channels in $\lsqz$ (Section~4.6). The constraint names the specific quantity that must be computed from valid channels only.
+
+% ------------------------------------------------------------------
+\section{Decomposing a task into verifiable steps}
+\label{sec:decompose}
+
+A request for a complete pipeline, from FITS files to maps, produces a large amount of code at once, and an error in it shows up, if at all, as a wrong map whose cause could lie in any step. A request that is too large to verify is too large to make. The alternative is to decompose the task into steps that can each be tested on their own, with an expected value that does not come from the code, and to order them so that each step depends only on steps already verified.
+
+The template \repo{prompts/02-specification/decompose-task.md} asks the model for such a decomposition before any code is written. \Cref{tab:decomposition} shows the decomposition of the workshop pipeline. Each row is a separate request, and each request is made only after the previous step has passed its test.
+
+\begin{table}[htb]
+\centering\small
+\caption{Decomposition of the RM-synthesis pipeline in the workshop repository.}
+\label{tab:decomposition}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{48mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+& Function & Verified by \\
+\midrule
+1 & \texttt{freq\_to\_lambda\_sq} & a hand calculation at \qty{1}{\giga\hertz} \\
+2 & \texttt{simulate\_faraday\_thin} & its zero-width and zero-Faraday-depth limits \\
+3 & \texttt{rmsynth\_1d} & the RMSF against its analytical form (Dirichlet kernel) \\
+4 & \texttt{peak\_rm} & an exact parabola, whose vertex is known \\
+5 & \texttt{intrinsic\_angle} & a simulated source with known $\chi_0$ \\
+6 & \texttt{rmsynth\_cube} & agreement with step~3 in every pixel \\
+7 & FITS input and output & frequencies and WCS read back from a written header \\
+8 & \texttt{pipeline.main} & maps compared with the simulated truth \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ------------------------------------------------------------------
+\section{Assumptions and a verification plan before code}
+\label{sec:assumptions-first}
+
+The cheapest moment to find a misunderstanding is before any code exists. A specification therefore ends with a request for the model's assumptions and for tests whose expected values do not come from the code:
+
+\begin{prompt}{closing request of a specification}
+Before writing code: list every assumption you are making, and propose two
+tests whose expected values do not come from this function.
+\end{prompt}
+
+The list of assumptions shows how the model has filled the gaps that the specification still contains. Some assumptions will be harmless; others will contradict an intention that seemed too obvious to state. In the workshop's evaluation, the template \repo{prompts/02-specification/assumptions-first.md}, applied to the intrinsic angle, produced sixteen assumptions, among them the one on which planted error~B7 turns: that the phase of the FDF refers to $\lsqz$. The proposed tests show whether the model has understood what a correct result is. A proposal that computes the expected value by calling the function itself is a warning sign (Section~5.10).
+
+% ------------------------------------------------------------------
+\section{Vague and specified: a worked example}
+\label{sec:side-by-side}
+
+The preceding sections combine into one specification. Side by side with the vague request, it shows how much of the work lies in the request.
+
+\begin{prompt}{vague request}
+Write a Python function for RM synthesis.
+\end{prompt}
+
+\begin{prompt}{specified request (prompts/02-specification/scientific-function-spec.md)}
+Context: I am implementing RM synthesis (Brentjens & de Bruyn 2005, A&A 441,
+1217) for radio polarisation data in a Python package called rmpipe.
+
+Conventions (must be followed exactly):
+- Complex polarisation P = Q + iU; polarisation angle chi = 0.5*arctan2(U, Q).
+- A Faraday-thin source is P = p0 * exp(2i (chi0 + phi * lambda^2)).
+- FDF: F(phi) = K * sum_j w_j P_j exp(-2i phi (lambda^2_j - lambda0^2)),
+  K = 1/sum_j w_j, lambda0^2 = weighted mean of lambda^2.
+
+Inputs:
+- q, u: float arrays, shape (nchan,), Jy/beam; NaN marks flagged channels.
+- lambda_sq: shape (nchan,), in m^2 (may be an astropy Quantity).
+- phi: shape (nphi,), rad m^-2, uniform grid.
+- weights: optional, shape (nchan,), default uniform.
+
+Outputs:
+- complex FDF of shape (nphi,), and lambda0^2 (float, m^2).
+
+Constraints:
+- NumPy only; no Python loops over phi or channels (use a matrix product).
+- Flagged channels are excluded from the sums AND from lambda0^2.
+- If every channel is flagged, return NaN, not zero.
+- NumPy-style docstring with units and shapes.
+
+Before writing code: list every assumption you are making, and propose two
+tests whose expected values do not come from this function.
+\end{prompt}
+
+The vague request leaves all nine decisions of \cref{tab:open-decisions} to the model. The specified request makes every one of them. In the workshop's evaluation, the function written from the specified request agreed with the repository's \texttt{rmsynth\_1d}, shown in Section~4.6, to rounding precision, including for a spectrum with thirty flagged channels. The specification is longer than the function it produces. That is normal: it contains the scientific decisions, and the function contains only their consequences.
+
+% ------------------------------------------------------------------
+\section{Persistent context: instruction files}
+\label{sec:agents-md}
+
+Repeating the conventions block in every request is error-prone. Most coding tools that work in a repository read an instruction file at the start of every session, a plain text file at the root of the repository that states the project's conventions, commands and rules. Several tools have agreed on the name \repo{AGENTS.md}; others read a file of their own name, which can be a copy of or a link to the same file. The workshop repository's file is:
+
+\codefilelong[language={},numbers=none]{AGENTS.md}{AGENTS.md}
+
+The file has four parts. A short description says what the project is. The conventions repeat the block of \cref{sec:sci-context}. The commands tell an agent how to run the tests, which it needs to check its own work. The rules limit what an agent may do: they require a branch, a plan reviewed before any code is edited, and they forbid changing existing tests or regenerating the regression reference. Chapter~7 explains why each rule is there.
+
+An instruction file is read by the tool, not enforced by it. A model can overlook or misapply a rule, particularly in a long session. The rules therefore reduce the frequency of certain errors but do not replace the checks that detect them: a rule against loosening tests is backed by reviewing every change to the test files (Section~7.3).
+
+% ------------------------------------------------------------------
+\section{Prompt libraries and skills}
+\label{sec:libraries}
+
+Good requests are reusable. The workshop repository contains two collections of them, which complement each other.
+
+The \emph{prompt library} in \repo{prompts/} contains 29 templates, grouped by the chapters of these notes. Each template has five parts: its purpose, when to use it, the template text with placeholders, a table of what to check in the output and why, and a worked example applied to the RM-synthesis pipeline. The templates are written for a person, who fills in the placeholders and pastes the result into any tool. Appendix~D lists them.
+
+The \emph{skills library} in \repo{skills/} contains six skills for coding agents. A skill is a folder whose file \repo{SKILL.md} begins with a name and a one-sentence description of when to use it, followed by rules and a workflow. Tools that support skills read the descriptions of all available skills and load a skill's full text only when a task matches its description, so that many skills can be available without filling the model's context. A skill can also contain reference documents and scripts, and every skill in the workshop library contains an acceptance task with an automated check, used to test whether an agent following the skill produces correct code. Appendix~E lists the skills. A tool that does not support skills can be given the text of \repo{SKILL.md} at the start of a conversation.
+
+The difference between the two is when they apply. A prompt template is chosen by a person for one request. A skill is chosen by the agent, during a task, whenever the task touches its domain: the polarisation-conventions skill applies whenever an agent writes code that computes an angle, whether or not the request mentioned angles. Both collections were tested with AI agents that had not seen them before; the results are recorded in \repo{prompts/EVALUATION.md} and \repo{skills/EVALUATION.md}.
+
+\begin{furtherdetail}{context limits: what to include and what to leave out}
+A model processes a limited amount of text at once, its context window, and everything in a session counts against it: the instruction file, the skills loaded, the files read, the tool output and the conversation so far. Current windows are large, but two effects make more context not always better. First, a model attends less reliably to information in the middle of a long context than to information near its beginning or end, so a convention stated once among several thousand lines of pasted code may be ignored. Second, irrelevant material competes with relevant material: a complete FITS header with several hundred cards, pasted to answer a question about one keyword, makes the keyword harder to find. Three practices follow. Put the conventions and the task at the start, and repeat the conventions that matter most for the task at the end. Supply what the code will interact with, namely signatures, docstrings, data shapes and the relevant documentation, rather than whole directories. And in a long agent session, start a new session for a new task, with a short written summary of the state, instead of continuing in a context that has accumulated the output of every earlier step.
+\end{furtherdetail}
+
+\begin{checklist}
+\begin{itemize}
+  \item Does the request state every convention, unit, array shape and meaning of special values that the code depends on?
+  \item Are the edge cases specified: flagged data, fully flagged input, empty input?
+  \item Has the model been given the existing code and the current documentation it must work with, and full error messages?
+  \item Is the task small enough that its result can be verified on its own, with an expected value from outside the code?
+  \item Were the model's assumptions read, and corrected where they differ from the intention, before any code was accepted?
+  \item Are the project's conventions and rules in an instruction file, and are the rules backed by checks?
+\end{itemize}
+\end{checklist}

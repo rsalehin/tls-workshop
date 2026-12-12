@@ -1,0 +1,127 @@
+\chapter{Introduction and AI capabilities}
+\label{ch:intro}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item explain why AI tools move the main effort of scientific programming from writing code to specifying and verifying it;
+  \item name six roles an AI tool can take in scientific software development and the risk that comes with each;
+  \item classify AI coding tools into three categories by what they can see and what they can do, independently of any product;
+  \item choose a category for a given task, and predict what each category will get wrong;
+  \item decide which data may be given to an external AI service.
+\end{enumerate}
+\end{objectives}
+
+% ------------------------------------------------------------------
+\section{From writing code to specifying and verifying it}
+\label{sec:shift}
+
+A scientist who writes a function by hand spends most of the time on two activities that are easy to overlook because they happen together: deciding exactly what the function should compute, and typing it. While typing, every line passes through the writer's attention, so decisions that were never made consciously, such as the sign of an exponent or the unit of an argument, are at least seen once.
+
+An AI tool separates the two activities. It produces the typed code in seconds, and the decisions are made either by the person who wrote the request or, where the request is silent, by the tool. A language model fills such gaps with what is most common in its training data, which is plausible but not necessarily what the scientist intended (Chapter~2). The code that results is usually fluent, well formatted and documented, so it looks as if every decision had been made deliberately.
+
+The effort therefore moves. Less of it goes into writing and more into two activities before and after the code is produced: \emph{specification}, stating what is to be computed precisely enough that a wrong answer can be recognised, and \emph{verification}, checking with evidence independent of the code that the result is correct. This shift is the organising idea of the workshop. Chapters~2 and~3 deal with specification, Chapters~4 and~5 with verification, and Chapters~6 to~8 with the same two activities at the scale of a repository and a research project.
+
+The shift does not make domain knowledge less important. It makes it more important, because domain knowledge is what allows a scientist to specify the conventions, to design a test whose expected value comes from physics rather than from the code, and to notice when a plausible number is wrong. Every silent error of Chapter~4 is visible to a reader who knows which convention the code must follow, and invisible to one who does not.
+
+% ------------------------------------------------------------------
+\section{Six roles of an AI tool}
+\label{sec:roles}
+
+The same AI tool can be used in different roles, and each role calls for a different kind of checking. \Cref{tab:roles} lists six of them.
+
+\begin{table}[htb]
+\centering\small
+\caption{Roles of an AI tool in scientific software development.}
+\label{tab:roles}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{27mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Role & Typical use & Main risk \\
+\midrule
+Tutor & explaining a library function, a traceback or an unfamiliar algorithm & a confident explanation of a function or parameter that does not exist \\
+Pair programmer & writing a function from a description, completing code while typing & conventions and units chosen by the tool, not by the scientist \\
+Debugger & proposing causes for an error and experiments to test them & a fix that removes the symptom and keeps the cause \\
+Reviewer & checking code against conventions, finding edge cases & a review without stated criteria approves plausible code \\
+Testing assistant & writing test cases, suggesting edge cases & tests that take their expected values from the code under test \\
+Autonomous agent & carrying out a multi-step change in a repository & changes outside the agreed scope, including to tests \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The roles differ in how far the tool's output is checked by something other than the tool. A tutor's explanation is checked, if at all, by the reader's understanding; a debugger's hypotheses are checked by experiments the scientist runs; an autonomous agent's work is checked by tests and by review of the final change. The less direct the check, the more the specification has to carry. The following chapters treat each role in turn: the tutor and pair programmer in Chapters~2 and~3, the debugger in Chapter~4, the testing assistant in Chapter~5, the reviewer in Chapters~4 and~6, and the agent in Chapter~7.
+
+% ------------------------------------------------------------------
+\section{Three categories of tool}
+\label{sec:categories}
+
+AI coding tools change quickly, and any list of products is out of date within months. What remains stable is a small number of categories, defined by two properties: what the tool can \emph{see}, and what it can \emph{do}. These two properties determine what information the tool works from, and therefore which errors it tends to make. Appendix~A lists example products for each category, with the date on which the list was compiled.
+
+\paragraph{Chat assistants.} A chat assistant sees only what the user types or pastes into the conversation, together with attached files. It produces text, including code, which the user copies elsewhere. It cannot run the code, and it knows nothing about the user's repository unless the relevant parts are supplied. Its typical error is a mismatch with the context it cannot see: a function that is correct in isolation but uses a different unit, argument order or convention than the rest of the project.
+
+\paragraph{Editor-integrated assistants.} An assistant built into a code editor sees the open file and, depending on the product and its settings, other files of the project. It proposes completions while the user types and edits on request, and the user accepts or rejects each change. Because it sees the surrounding code, it usually follows the project's existing conventions. Its typical error is in the other direction: it reproduces what the surrounding code does, including that code's mistakes, and its suggestions are accepted quickly, one line at a time, with less scrutiny than a complete function would receive.
+
+\paragraph{Coding agents.} An agent sees the repository, can run commands, and acts in a loop: it reads files, edits them, runs the tests, reads the output and continues until it judges the task complete (Chapter~7). It can therefore check its own work against the tests, which the other categories cannot. Its typical errors follow from its autonomy: it changes more than was asked, it edits a failing test instead of the code, or it declares success on evidence that does not support it. Because it executes commands, it also needs limits on what it is permitted to do.
+
+\begin{table}[htb]
+\centering\small
+\caption{Roles (rows) suited to each category of tool (columns). A filled circle marks a good fit, an open circle a possible but limited use.}
+\label{tab:roles-categories}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & Chat assistant & Editor-integrated & Coding agent \\
+\midrule
+Tutor & $\bullet$ & $\circ$ & $\circ$ \\
+Pair programmer & $\circ$ & $\bullet$ & $\circ$ \\
+Debugger & $\bullet$ & $\bullet$ & $\bullet$ \\
+Reviewer & $\circ$ & $\bullet$ & $\bullet$ \\
+Testing assistant & $\circ$ & $\bullet$ & $\bullet$ \\
+Autonomous agent & -- & -- & $\bullet$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{tab:roles-categories} relates the roles to the categories. The assignment follows from what each category sees. A chat assistant is a good tutor and a good debugger for a reduced example, because both tasks need only what the user supplies. It is a limited pair programmer and reviewer for project code, because the relevant context is often in files it cannot see. Editor-integrated assistants fit the roles that depend on surrounding code. Only an agent can carry out a change that spans several files and is checked by running the tests.
+
+Many products now offer more than one of these modes, so the categories describe ways of working rather than products. The same product may answer a question in a chat panel and, in another mode, act as an agent on the same repository.
+
+% ------------------------------------------------------------------
+\section{One task in three categories}
+\label{sec:one-task}
+
+The simplest function of the pipeline converts observing frequencies to wavelength squared. It is a single line of arithmetic, $\lsq = (c/\nu)^2$, and it shows the characteristic behaviour of each category.
+
+Given the request \emph{``Write a Python function that converts frequency to wavelength squared''}, a chat assistant typically returns something like the following:
+
+\begin{codeblock}{a typical response of a chat assistant (illustration)}
+C = 299792458.0  # speed of light in m/s
+
+def lambda_sq_from_freq(freq):
+    """Convert frequency (Hz) to wavelength squared (m^2)."""
+    return (C / freq) ** 2
+\end{codeblock}
+
+The function is correct for input in hertz, and its docstring says so. It has no means of knowing that the project's frequency arrays come from FITS headers in which the unit may be \si{\hertz} or \si{\mega\hertz}, or that the project requires units to be carried explicitly. It accepts a value in megahertz without complaint and returns a result $10^{12}$ times too large, which is planted error~B2 of Chapter~4.
+
+An editor-integrated assistant asked the same question inside the repository, with \repo{rmpipe/conversions.py} open, sees that the module imports \texttt{astropy.units} and that neighbouring functions accept \texttt{Quantity} arguments, and usually follows that pattern. Its answer is closer to the project's actual function, shown in Section~4.5, which refuses numbers without units. The improvement does not come from a better model but from better context: the conventions were visible in the open file.
+
+A coding agent, given the task ``add a function that converts frequency to wavelength squared, with tests'', reads \repo{AGENTS.md}, finds that frequencies must be \texttt{Quantity} objects, writes the function and a test, runs the test suite and reports the result. Whether its test is meaningful is a separate question. If the agent computes the expected value of the test by calling its own function, the test passes whatever the function computes (Section~5.10). The agent's ability to run tests makes the result more reliable only if the tests check something independent of the code.
+
+The example shows what each category needs from the user. The chat assistant needs the conventions written into the request. The editor-integrated assistant needs them present in the code it can see. The agent needs them in an instruction file and needs tests whose expected values come from outside the code. In every case the conventions have to exist in written form before the tool can follow them, which is the subject of Chapter~2.
+
+% ------------------------------------------------------------------
+\section{What may be shared with an external service}
+\label{sec:data-sharing-intro}
+
+Most AI tools send the request, including any pasted code and data, to a service operated by a company, and the terms under which that company stores and uses it vary between products, between paid and free tiers, and over time. Before using any tool for research code, three questions need an answer: whether the institute or the project has rules on the use of external AI services; whether the code or data are subject to restrictions, such as proprietary observations, data under a proprietary period, unpublished results or personal data; and what the specific tool's terms say about storage and training.
+
+A practical default follows from the debugging method of Chapter~4. Reduced examples with synthetic arrays reproduce most problems and contain no research data, so they can usually be shared. Proprietary data, credentials and unpublished results should not be pasted into a tool whose terms have not been checked. Section~8.5 treats the question in full.
+
+\begin{checklist}
+\begin{itemize}
+  \item Is it clear which decisions the request leaves open, and who will make them: the scientist or the tool?
+  \item Which role does the tool play in this task, and what independent check does that role require?
+  \item What can the chosen tool see? Are the project's conventions among the things it can see?
+  \item If the tool runs tests, do the tests check something independent of the code?
+  \item Does the request contain data or code that must not leave the institute?
+\end{itemize}
+\end{checklist}

@@ -1,0 +1,180 @@
+\chapter{Science background: Faraday rotation and RM synthesis}
+\label{ch:background}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item describe linear polarisation with the Stokes parameters $Q$ and $U$, and compute the polarisation angle from them;
+  \item explain Faraday rotation and why it makes the polarisation angle a linear function of wavelength squared for the simplest kind of source;
+  \item explain why fitting the angle against $\lsq$ fails for sources with more than one component, and how RM synthesis avoids this;
+  \item compute the resolution, the largest detectable scale and the largest detectable Faraday depth of an observing set-up, and state how far the usual formulas can be trusted;
+  \item state the conventions used in all code and text of the workshop.
+\end{enumerate}
+\end{objectives}
+
+The workshop uses one scientific task throughout: rotation-measure (RM) synthesis of radio polarisation data. Every prompt, every piece of generated code and every test in the following chapters refers to it, so this chapter introduces the physics and the method at the level needed to judge whether code that implements them is correct. Readers who work with RM synthesis can read only \cref{sec:conventions}, which fixes the conventions, and skip the rest.
+
+% ------------------------------------------------------------------
+\section{Linear polarisation and the Stokes parameters}
+\label{sec:stokes}
+
+An electromagnetic wave is linearly polarised when its electric field oscillates in a fixed plane. Synchrotron radiation, emitted by relativistic electrons spiralling in a magnetic field, is linearly polarised perpendicular to the projection of the field onto the sky. Its polarisation therefore carries information about the magnetic field of the emitting region.
+
+Radio telescopes record polarisation through the four Stokes parameters $I$, $Q$, $U$ and $V$. $I$ is the total intensity, $V$ describes circular polarisation, and $Q$ and $U$ together describe linear polarisation. It is convenient to combine them into one complex number, the complex linear polarisation
+\begin{equation}
+  P = Q + \mathrm{i}U = |P|\,\mathrm{e}^{2\mathrm{i}\chi},
+  \label{eq:P}
+\end{equation}
+whose modulus $|P| = \sqrt{Q^2 + U^2}$ is the polarised intensity and whose argument is twice the polarisation angle $\chi$. The factor~2 reflects the fact that a polarisation direction has no arrow: an angle $\chi$ and an angle $\chi + \pi$ describe the same plane of oscillation, so $\chi$ is defined only modulo $\pi$. The angle is obtained from $Q$ and $U$ as
+\begin{equation}
+  \chi = \tfrac12 \arctan_2(U, Q),
+  \label{eq:chi}
+\end{equation}
+where $\arctan_2$ is the two-argument arctangent, which uses the signs of both $U$ and $Q$ to place the result in the correct quadrant. With this definition $\chi$ lies in the interval $(-\pi/2, \pi/2]$. The one-argument form $\tfrac12\arctan(U/Q)$ loses the sign information and is wrong by \qty{90}{\degree} whenever $Q < 0$; it is one of the planted errors of Chapter~4. Following the convention of the International Astronomical Union (IAU), $\chi$ is measured from north through east on the sky.
+
+% ------------------------------------------------------------------
+\section{Faraday rotation and the rotation measure}
+\label{sec:faraday}
+
+When linearly polarised radiation passes through a magnetised plasma, its plane of polarisation rotates. The effect, Faraday rotation, arises because the two circularly polarised components of the wave travel at slightly different speeds in the presence of a magnetic field component along the line of sight. For radiation emitted with angle $\chi_0$ by a source behind a rotating screen, the observed angle at wavelength $\lambda$ is
+\begin{equation}
+  \chi(\lsq) = \chi_0 + \mathrm{RM}\,\lsq,
+  \label{eq:chi-linear}
+\end{equation}
+which is linear in $\lsq$, not in $\lambda$. The slope is the rotation measure,
+\begin{equation}
+  \mathrm{RM} = 0.812 \int_{\text{source}}^{\text{observer}} n_\mathrm{e}\, B_\parallel \,\mathrm{d}l
+  \quad \si{\radian\per\metre\squared},
+  \label{eq:rm}
+\end{equation}
+with the electron density $n_\mathrm{e}$ in \si{\per\centi\metre\cubed}, the line-of-sight magnetic field $B_\parallel$ in \si{\micro G} and the path length $\mathrm{d}l$ in parsec. A positive rotation measure means that the mean field along the line of sight points towards the observer. The sign of the RM is therefore a physical result, and code that reverses it reverses the inferred direction of the field.
+
+Rotation measures range from a few \si{\radian\per\metre\squared} through the Milky Way at high Galactic latitude to thousands of \si{\radian\per\metre\squared} in the centres of galaxy clusters. Within the observing band of these notes, \qtyrange{1}{2}{\giga\hertz}, $\lsq$ runs from \qty{0.0225}{\metre\squared} to \qty{0.0899}{\metre\squared}, so a source with $\mathrm{RM} = \qty{123.4}{\radian\per\metre\squared}$ rotates by \qty{8.3}{\radian} across the band. This is the running example of the workshop.
+
+% ------------------------------------------------------------------
+\section{Limits of fitting the angle against wavelength squared}
+\label{sec:fit-limits}
+
+\Cref{eq:chi-linear} suggests a simple method: measure $\chi$ in each channel, plot it against $\lsq$, and fit a straight line. \Cref{fig:angle-vs-lsq} shows the two reasons why this method is not used for modern broadband data.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-0-1-angle-vs-lambda-sq.pdf}
+  \caption{Polarisation angle against $\lsq$ for the reference band, \qtyrange{1}{2}{\giga\hertz} in 300 channels. (a)~A single source: the measured angle (dots) is the true angle (dashed) folded into $(-\pi/2, \pi/2]$. (b)~Two sources with different rotation measures along the same line of sight: the angle is no longer linear in $\lsq$, and the polarised intensity varies across the band. Drawn by \texttt{scripts/make\_figures.py}.}
+  \label{fig:angle-vs-lsq}
+\end{figure}
+
+The first reason is the $n\pi$ ambiguity. A measured angle is known only modulo $\pi$, so the points in panel~(a) are the true angle folded back into an interval of width $\pi$ each time it leaves it. To fit a line, the jumps must first be removed by adding the right multiple of $\pi$ to each channel. With many closely spaced channels this is possible as long as the angle changes by much less than $\pi/2$ between neighbouring channels, but with a few widely spaced frequencies, as in older observations, different choices of the multiples fit equally well and give different rotation measures.
+
+The second reason is more fundamental. When the line of sight contains more than one source of polarised emission with different rotation measures, or emission and rotation mixed within one region, the observed $P$ is the sum of several rotating vectors. Panel~(b) shows two sources with $\mathrm{RM} = \qty{20}{\radian\per\metre\squared}$ and \qty{120}{\radian\per\metre\squared}. The angle is a wavy function of $\lsq$, and the polarised intensity varies strongly across the band because the two vectors alternately reinforce and cancel each other. A straight-line fit to such data returns a rotation measure that belongs to neither source. Nothing in the fit indicates the problem when the data are noisy or the band is narrow.
+
+% ------------------------------------------------------------------
+\section{RM synthesis and the Faraday dispersion function}
+\label{sec:rmsynth}
+
+RM synthesis \citep{Burn1966, Brentjens2005} replaces the fit by a transform. It describes the line of sight by the \emph{Faraday depth}
+\begin{equation}
+  \phi(r) = 0.812 \int_{r}^{\text{observer}} n_\mathrm{e}\, B_\parallel \,\mathrm{d}l
+  \quad \si{\radian\per\metre\squared},
+\end{equation}
+which generalises the rotation measure to emission at any position $r$ along the line of sight, and by the \emph{Faraday dispersion function} $F(\phi)$, the complex polarised intensity emitted per unit Faraday depth. The observed polarisation is the sum of the contributions from all Faraday depths, each rotated by its own amount:
+\begin{equation}
+  P(\lsq) = \int_{-\infty}^{\infty} F(\phi)\,\mathrm{e}^{2\mathrm{i}\phi\lsq}\,\mathrm{d}\phi .
+  \label{eq:P-of-F}
+\end{equation}
+A single source behind a rotating screen is a \emph{Faraday-thin} source: $F$ is a narrow spike at $\phi = \mathrm{RM}$, and \cref{eq:P-of-F} reduces to
+\begin{equation}
+  P(\lsq) = p_0\,\mathrm{e}^{2\mathrm{i}(\chi_0 + \phi\lsq)},
+  \label{eq:thin}
+\end{equation}
+which is \cref{eq:P,eq:chi-linear} combined. The two sources of \cref{fig:angle-vs-lsq}(b) correspond to two spikes.
+
+\Cref{eq:P-of-F} has the form of a Fourier transform with $2\lsq$ and $\phi$ as conjugate variables, which suggests recovering $F$ by the inverse transform. This is not possible exactly, because $P$ is measured only at the $\lsq$ values of the observed channels, all of them positive, and not for all real $\lsq$. RM synthesis computes the best approximation the sampling allows. With $N$ channels at $\lsq_j$, measurements $P_j$ and weights $w_j$, the reconstructed Faraday dispersion function (FDF) is
+\begin{equation}
+  \tilde F(\phi) = K \sum_{j=1}^{N} w_j\, P_j\, \mathrm{e}^{-2\mathrm{i}\phi(\lsq_j - \lsqz)},
+  \qquad K = \Bigl(\sum_j w_j\Bigr)^{-1},
+  \qquad \lsqz = K \sum_j w_j \lsq_j .
+  \label{eq:fdf}
+\end{equation}
+Flagged channels receive weight zero and take no part in any of the three sums. The reference value $\lsqz$, the weighted mean of $\lsq$, is subtracted in the exponent. It does not change $|\tilde F|$, but it makes the phase of $\tilde F$ vary slowly across a peak, which improves the accuracy with which a peak can be located. It also means that the phase of $\tilde F$ refers to $\lsqz$ and not to $\lsq = 0$: for a Faraday-thin source the phase at the peak is $2(\chi_0 + \mathrm{RM}\,\lsqz)$, so the intrinsic angle is
+\begin{equation}
+  \chi_0 = \tfrac12 \arg \tilde F(\mathrm{RM}) - \mathrm{RM}\,\lsqz .
+  \label{eq:chi0}
+\end{equation}
+Forgetting the second term is another planted error of Chapter~4.
+
+The reconstruction is the true FDF convolved with a response function determined by the sampling alone, the rotation-measure spread function (RMSF),
+\begin{equation}
+  \tilde F = F * R, \qquad
+  R(\phi) = K \sum_{j=1}^{N} w_j\, \mathrm{e}^{-2\mathrm{i}\phi(\lsq_j - \lsqz)} .
+  \label{eq:rmsf}
+\end{equation}
+$R$ plays the role of the point-spread function of an interferometer image: the reconstruction of a single spike is a copy of $R$ centred on the spike, scaled by $p_0$ and rotated in phase.
+
+\Cref{fig:fdf-two} shows the FDF of the two sources of \cref{fig:angle-vs-lsq}(b), now with noise added. Panel~(a) is the case of separate peaks: two clear peaks appear near the true Faraday depths, although the stronger one is found at \qty{16.5}{\radian\per\metre\squared} rather than \qty{20}{\radian\per\metre\squared}, because the sidelobes of the second source overlap it. Panel~(b) moves the second source to \qty{60}{\radian\per\metre\squared}. The two copies of the RMSF now merge into a single peak at \qty{34}{\radian\per\metre\squared}, a Faraday depth at which there is no emission. Whether two components can be separated is a property of the RMSF, which is the subject of the next section.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-0-3-fdf-two-sources.pdf}
+  \caption{FDF amplitude of two Faraday-thin sources ($p_0 = 1$ at \qty{20}{\radian\per\metre\squared} and $p_0 = 0.7$ at a second depth) with noise $\sigma = 0.1$ in $Q$ and $U$ per channel. (a)~Separation larger than the width of the RMSF: two peaks. (b)~Separation smaller than the width: one peak at an intermediate Faraday depth.}
+  \label{fig:fdf-two}
+\end{figure}
+
+% ------------------------------------------------------------------
+\section{The RMSF and the parameters of an observing set-up}
+\label{sec:rmsf}
+
+Three numbers describe what a given set of channels can measure \citep{Brentjens2005}. With $\Delta\lsq = \lsq_{\max} - \lsq_{\min}$ the width of the $\lsq$ coverage and $\delta\lsq$ the width of one channel in $\lsq$:
+\begin{align}
+  \text{resolution in Faraday depth:}\quad & \delta\phi \approx \frac{2\sqrt3}{\Delta\lsq}, \label{eq:fwhm}\\
+  \text{largest detectable scale:}\quad & \phi_{\text{scale}} \approx \frac{\pi}{\lsq_{\min}}, \label{eq:scale}\\
+  \text{largest detectable Faraday depth:}\quad & |\phi_{\max}| \approx \frac{\sqrt3}{\delta\lsq}. \label{eq:phimax}
+\end{align}
+The resolution is the full width at half maximum (FWHM) of the main peak of $|R|$. Two Faraday-thin components closer together than this merge, as in \cref{fig:fdf-two}(b). The largest scale is the width in $\phi$ of the broadest structure in $F$ that the data can detect at all: an extended, Faraday-thick region broader than $\phi_{\text{scale}}$ is largely invisible, because at every observed wavelength the emission from different depths within the region is rotated by different angles and cancels. The largest Faraday depth is set by the rotation within a single channel: when the angle turns by a large fraction of a radian across one channel, the channel averages the signal away, an effect called bandwidth depolarisation (Section~4.9).
+
+For the reference band, \qtyrange{1}{2}{\giga\hertz} in 300 channels of equal width in frequency, the formulas give $\delta\phi = \qty{51.4}{\radian\per\metre\squared}$, $\phi_{\text{scale}} = \qty{139.8}{\radian\per\metre\squared}$ and $|\phi_{\max}| = \qty{2896}{\radian\per\metre\squared}$, using the widest channel, at \qty{1}{\giga\hertz}, for $\delta\lsq$. The function \texttt{rmsynth\_parameters} in \repo{rmpipe/rmsynth.py} computes these values.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=\linewidth]{figures/fig-0-2-rmsf.pdf}
+  \caption{RMSF of the reference band with uniform weights. The measured FWHM of $|R|$ is 23 per cent larger than the approximation $2\sqrt3/\Delta\lsq$.}
+  \label{fig:rmsf}
+\end{figure}
+
+\Cref{fig:rmsf} shows the RMSF itself, and it contains a lesson that recurs throughout the workshop. The FWHM measured directly from the curve is \qty{63}{\radian\per\metre\squared}, not \qty{51.4}{\radian\per\metre\squared}. \Cref{eq:fwhm} is an approximation derived for a coverage that is uniform in $\lsq$. Channels of equal width in frequency are not uniform in $\lsq$: since $\lsq = c^2/\nu^2$, they crowd together at small $\lsq$, so the effective coverage is narrower than $\Delta\lsq$ suggests and the RMSF is wider. A formula that is correct in its source can be wrong for a particular data set, and code that implements the formula faithfully inherits the error. The test that reveals it compares the formula with a direct measurement of the quantity it approximates (Section~5.8).
+
+\begin{furtherdetail}{the width of the RMSF}
+For a coverage that is uniform in $\lsq$ between $\lsq_{\min}$ and $\lsq_{\max}$, with uniform weights, the sum in \cref{eq:rmsf} becomes an integral:
+\[
+  R(\phi) = \frac{1}{\Delta\lsq} \int_{\lsq_{\min}}^{\lsq_{\max}}
+  \mathrm{e}^{-2\mathrm{i}\phi(\lsq - \lsqz)}\,\mathrm{d}\lsq
+  = \frac{\sin(\phi\,\Delta\lsq)}{\phi\,\Delta\lsq},
+\]
+since $\lsqz$ is the centre of the interval. The function $\sin x / x$ falls to one half at $x = 1.8955$, so the exact FWHM of this idealised RMSF is $2 \times 1.8955/\Delta\lsq = 3.79/\Delta\lsq$. The approximation $2\sqrt3/\Delta\lsq = 3.46/\Delta\lsq$ is therefore 9 per cent too small even for the case it was derived for. \Citet{Brentjens2005} obtain the factor $2\sqrt3$ from the second moment of the coverage, which characterises the width of the main peak only approximately. For channels of equal width in frequency, the discrepancy grows to 23 per cent, as \cref{fig:rmsf} shows. Neither discrepancy matters for an order-of-magnitude estimate of what a set-up can resolve. Both matter wherever the FWHM enters a quantitative result, most importantly the uncertainty of a measured rotation measure, $\sigma_{\mathrm{RM}} \approx \delta\phi / (2\,\mathrm{S/N})$, which Section~5.9 tests against simulations. The repository computes the approximation, because it is the quantity the literature reports, and its tests document the measured difference instead of hiding it.
+\end{furtherdetail}
+
+% ------------------------------------------------------------------
+\section{Conventions used in these notes}
+\label{sec:conventions}
+
+Several of the quantities above are defined differently in different papers and software packages. The sign of the exponent in \cref{eq:fdf}, the choice of $\lsqz$ and the normalisation $K$ all vary, and each choice is internally consistent. Code written for one convention and used with another runs without complaint and gives wrong results, which is why the conventions are fixed here and repeated in every prompt, in the repository's instruction file \repo{AGENTS.md} and in the skills library:
+
+\begin{itemize}
+  \item $P = Q + \mathrm{i}U$; $\chi = \tfrac12\arctan_2(U, Q)$, measured from north through east (IAU), in $(-\pi/2, \pi/2]$.
+  \item A Faraday-thin source is $P = p_0 \exp[2\mathrm{i}(\chi_0 + \phi\lsq)]$; a positive Faraday depth means a field pointing towards the observer.
+  \item The FDF kernel is $\exp[-2\mathrm{i}\phi(\lsq - \lsqz)]$, with $\lsqz$ the weighted mean of $\lsq$ over valid channels and $K = 1/\sum w$.
+  \item Frequencies are astropy \texttt{Quantity} objects with a unit; $\lsq$ is in \si{\metre\squared}; $\phi$ is in \si{\radian\per\metre\squared}.
+  \item Image cubes have the shape \texttt{(nchan, ny, nx)}, the order in which NumPy reads a FITS file.
+  \item Flagged channels are stored as NaN and receive weight zero in every sum.
+\end{itemize}
+
+\begin{checklist}
+\begin{itemize}
+  \item Is the polarisation angle computed with the two-argument arctangent and wrapped into $(-\pi/2, \pi/2]$?
+  \item Is the Faraday rotation linear in $\lsq$, and is $\lsq$ in \si{\metre\squared}?
+  \item Does the sign of the kernel match the stated convention, so that a positive RM is recovered as positive?
+  \item Are $\lsqz$ and $K$ computed from the valid channels only, and is the intrinsic angle referred back from $\lsqz$ to $\lsq = 0$?
+  \item Are the resolution, largest scale and largest Faraday depth of the set-up known, and is it known how far the approximations differ from the measured values?
+  \item Could the line of sight contain more than one component, and is the resolution sufficient to separate them?
+\end{itemize}
+\end{checklist}

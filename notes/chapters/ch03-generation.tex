@@ -1,0 +1,172 @@
+\chapter{Scientific code generation}
+\label{ch:generation}
+
+\begin{objectives}
+After this chapter you should be able to
+\begin{enumerate}
+  \item name the source of truth for a generation task and check the generated code against it;
+  \item turn an equation into code with a term-by-term correspondence that a reviewer can check;
+  \item implement a method from a paper without relying on the model's recollection of the paper;
+  \item translate pseudocode and legacy code faithfully, and recognise the differences between languages that change numerical results;
+  \item extend existing code without changing its behaviour, and specify a scientific figure;
+  \item recognise invented library functions and parameters.
+\end{enumerate}
+\end{objectives}
+
+% ------------------------------------------------------------------
+\section{The source of truth}
+\label{sec:source-of-truth}
+
+Every request for code has a source that defines what the code must do: a description, an equation, a paper, pseudocode, an existing program, or a specification of a figure. The source is what the generated code is checked against, so the first question of every generation task is what the source is and how the check will be made. \Cref{tab:sources} lists the sources of this chapter, the main risk of each, and the check that addresses it.
+
+\begin{table}[htb]
+\centering\small
+\caption{Sources of truth for code generation.}
+\label{tab:sources}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{28mm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Source & Main risk & Check \\
+\midrule
+Description or documentation & a library function used as the model remembers it, not as installed & run against the installed version; supply its documentation \\
+Equation & a term changed, dropped or transformed & term-by-term table; analytical special case \\
+Paper & an equation recalled incorrectly, or a different convention & supply the excerpt; compare conventions \\
+Pseudocode & a silent ``improvement'' & every deviation marked and listed \\
+Existing code & unintended changes in behaviour & existing tests unchanged and passing \\
+Legacy program & index order, precision, integer division & comparison with output of the original program \\
+Figure specification & wrong orientation, coordinates or units & inspect the figure against the specification \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The check is not a formality added after the code is written. It decides how the request is phrased. A request that will be checked term by term asks for a term-by-term account; a request that will be checked against the original program asks for a list of language differences. Each template in \repo{prompts/03-generation} therefore ends with the information that the check needs.
+
+% ------------------------------------------------------------------
+\section{From a description or documentation}
+\label{sec:from-description}
+
+The simplest source is a description in words, of the kind used throughout Chapter~2. The specification there already contains everything needed, and the check is the pair of tests that the specification asks the model to propose. One further risk is specific to code that calls libraries: the model writes calls in the form it has seen most often, which may belong to an earlier version of the library. A function renamed in the current version raises an error, which is easy to fix. A function whose default behaviour changed between versions, or a keyword argument that the current version silently ignores, does not. The defence is to state the installed versions in the request, to supply the documentation of any function whose exact behaviour matters, and to run the code against the installed versions rather than judging it by reading.
+
+% ------------------------------------------------------------------
+\section{From an equation}
+\label{sec:from-equation}
+
+An equation is a precise source, and code that implements it can be checked precisely, provided that the correspondence between the two is visible. The template \repo{prompts/03-generation/equation-to-code.md} supplies the equation with every symbol defined, fixes the function signature, and asks for a table that maps each term of the equation to the line of code that computes it. For the FDF, \cref{eq:fdf}, the table for the repository's \texttt{rmsynth\_1d} (Section~4.6) reads:
+
+\begin{table}[htb]
+\centering\small
+\caption{Term-by-term correspondence between \cref{eq:fdf} and \texttt{rmsynth\_1d}.}
+\label{tab:term-by-term}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{30mm}>{\raggedright\arraybackslash}p{58mm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Term & Code & Remark \\
+\midrule
+$P_j = Q_j + \mathrm{i}U_j$ & \texttt{p = q[valid] + 1j * u\_[valid]} & valid channels only \\
+$w_j$ & \texttt{wv = w[valid]} & weight zero counts as flagged \\
+$K = 1/\sum_j w_j$ & \texttt{k = 1.0 / np.sum(wv)} & \\
+$\lsqz = K \sum_j w_j \lsq_j$ & \texttt{lambda0\_sq = k * np.sum(wv * l2v)} & same channels as $F$ \\
+$\mathrm{e}^{-2\mathrm{i}\phi(\lsq_j - \lsqz)}$ & \texttt{np.exp(-2j * np.outer(phi, l2v - lambda0\_sq))} & shape \texttt{(nphi, nchan)} \\
+$K\sum_j w_j P_j \ldots$ & \texttt{k * (kernel @ (wv * p))} & sum as matrix product \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The table does two things. It makes a review possible line by line, which a block of vectorised code does not invite. And it makes changes of form explicit: the sum over channels has become a matrix product, which is a change of form that leaves the result unchanged, and the table says so rather than leaving the reader to infer it.
+
+The second check is an analytical special case. For channels equally spaced in $\lsq$ with spacing $d$ and uniform weights, the RMSF of \cref{eq:rmsf} is a geometric series, whose modulus is the Dirichlet kernel
+\begin{equation}
+  |R(\phi)| = \left| \frac{\sin(N\phi d)}{N \sin(\phi d)} \right| .
+  \label{eq:dirichlet}
+\end{equation}
+The repository computes the RMSF by running \texttt{rmsynth\_1d} on a spectrum with $P = 1$ in every channel:
+
+\codefile{excerpts/rmsynth__rmsf.py}{rmpipe/rmsynth.py, function rmsf}
+
+and the test \repo{tests/test_analytical.py} compares the result with \cref{eq:dirichlet}. The expected value comes from a formula derived on paper, not from the code, so the test is independent of the implementation.
+
+In the workshop's evaluation, one detail of this template had to be changed. The first version of the template listed the symbols of the equation but did not fix the signature of the function, and the model chose the argument order \texttt{rmsf(phi, lambda\_sq)}, because the prompt mentioned $\phi$ first. The code was correct and the test failed, because the test called the function with the arguments in the repository's order. The template now asks for the signature explicitly. The episode illustrates the theme of Chapter~2 on a small scale: an interface that is not specified is chosen by the model.
+
+% ------------------------------------------------------------------
+\section{From a paper}
+\label{sec:from-paper}
+
+A request such as ``implement RM synthesis following Brentjens \& de Bruyn (2005)'' appears to fix the source, but it fixes only a name. The model does not read the paper; it reproduces what it has seen about the paper and about the method, which may include later variants, other conventions, errors made in other code, and equations whose numbers do not match the paper. The result can be a correct implementation of a method slightly different from the cited one, with the citation in the docstring giving it an authority it does not have.
+
+The remedy is to supply the source. The skill \repo{skills/general/paper-to-code} and the template \repo{prompts/03-generation/paper-to-code.md} require the relevant equations and statements to be pasted into the request, and restrict the implementation to them. Every line that implements an equation carries the equation number in a comment. The paper's conventions are compared with the project's, and every difference is stated. Anything that the excerpt does not specify, such as a default value, a normalisation or the treatment of an edge case, is listed under \emph{Missing information}, and the implementation either stops or proceeds with an assumption marked as such. In the workshop's evaluation, an agent following the skill implemented the RMSF from a short excerpt, cited each of the three equations, reported that the excerpt did not specify the treatment of negative or all-zero weights or of NaN values, handled each of these with an explicit error, and passed all three acceptance tests.
+
+A paper may itself contain an approximation whose limits are not obvious from the text. The FWHM formula of Section~0.5 is an example: implemented faithfully, it is 23 per cent smaller than the width of the RMSF for the reference band. Faithful implementation of a source is necessary, and it is not the same as a correct result for a particular data set.
+
+% ------------------------------------------------------------------
+\section{From pseudocode}
+\label{sec:from-pseudocode}
+
+Pseudocode, from a paper or from a colleague's notes, specifies an algorithm step by step. The characteristic risk of translating it with an AI tool is silent improvement: the model replaces a step by one it considers better, adds input checks that change the behaviour for edge cases, or combines two steps into a library call with subtly different semantics. Each change may be reasonable, and each makes the code differ from the specification without saying so. The template \repo{prompts/03-generation/pseudocode-to-code.md} asks for a literal translation, with every deviation marked in the code by a comment beginning \texttt{\# DEVIATION} and listed with its reason. A deviation is then a decision the reader can accept or reject, rather than an undocumented difference.
+
+% ------------------------------------------------------------------
+\section{Extending existing code}
+\label{sec:extending}
+
+Adding one capability to existing code, for example optional channel weights or a new output, is a common request, and a common way to introduce errors elsewhere. A model asked to extend a function may also reformat it, rename variables, ``simplify'' a condition or change a default, and the resulting difference is larger than the request justifies. The template \repo{prompts/03-generation/extend-existing-code.md} limits the change explicitly: it supplies the current code and its tests, states the single change requested, forbids changes to anything else and to the existing tests, and asks for the difference to be presented as a diff, a listing of added and removed lines. The check is twofold. The diff must contain only the requested change, which a reader can verify quickly when the diff is small. And the existing tests must pass without modification, which shows that the previous behaviour is preserved as far as the tests describe it.
+
+% ------------------------------------------------------------------
+\section{Translating legacy code}
+\label{sec:legacy}
+
+Much of the software in astronomy was written in IDL, Fortran or C, and translating it into Python is a frequent task for which AI tools are well suited: the source is explicit, and the target language is one they write fluently. The errors that occur are characteristic, because they arise from differences between the languages that do not show in the text of either program. The workshop's example is a short IDL routine:
+
+\codefile[language=IDL]{examples/legacy/rmsynth.pro}{examples/legacy/rmsynth.pro}
+
+and its translation:
+
+\codefilelong{examples/legacy/translated.py}{examples/legacy/translated.py}
+
+The docstring of the translation lists the traps. IDL stores arrays in column-major order and indexes an image cube as \texttt{cube[x, y, chan]}, while NumPy reads the same FITS file as \texttt{cube[chan, y, x]}, so every index expression must be reversed. A floating-point literal such as \texttt{2.0} is single precision in IDL, \texttt{2d} is double precision, and NumPy defaults to double, so a faithful translation can differ from the original in the seventh significant digit; before comparing, one must decide which precision is the reference. Integer division truncates in IDL and Fortran and does not in Python~3. Loop bounds differ in whether they include the last value. And some functions take their arguments in different orders; in this case IDL's \texttt{atan(y, x)} and NumPy's \texttt{arctan2(y, x)} happen to agree. The template \repo{prompts/03-generation/legacy-translation.md} asks the model to list all such differences before translating, and to state how each is handled.
+
+The test of a translation compares it with the original:
+
+\codefilelong{tests/test_legacy_translation.py}{tests/test\_legacy\_translation.py}
+
+This test compares the translation with the repository's own \texttt{rmsynth\_1d}, because no output of the original IDL program is available in the workshop. Its docstring states the weakness of that comparison: two Python implementations written with the same understanding can share the same misunderstanding, and agree with each other while both disagree with the original. The strong test saves the output of the original program for a fixed input, as a text or FITS file kept with the tests, and compares the translation with it.
+
+% ------------------------------------------------------------------
+\section{From a specification to a figure}
+\label{sec:visualisation}
+
+Plotting code is a frequent request and a frequent source of silent errors, because a figure that looks reasonable is rarely checked against the data it shows. The common errors are in the details that a request leaves open: an image displayed with its first row at the top, which flips the declination axis; pixel indices on the axes instead of sky coordinates; a sequential colour map for a quantity such as the rotation measure, whose sign matters; axes without units. The template \repo{prompts/03-generation/visualisation-spec.md} specifies a figure by its content rather than its appearance: what is plotted against what, in which units and coordinates, with which colour map and why, and how the figure will be checked. The repository's script, written from such a specification, is:
+
+\codefilelong{scripts/plot_results.py}{scripts/plot\_results.py}
+
+Each decision of the specification appears in the code with a comment: \texttt{origin="lower"} for the FITS convention, a \texttt{WCSAxes} projection for sky coordinates, a diverging colour map centred on zero for the rotation measure, and units on every axis. \Cref{fig:rm-map} shows the result for the simulated test cube, whose rotation measure increases linearly from east to west.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=0.5\linewidth]{figures/out-rm_map.png}
+  \caption{RM map of the simulated test cube, produced by \texttt{scripts/plot\_results.py}. The true rotation measure increases from \qty{-200}{\radian\per\metre\squared} on the east side to \qty{+200}{\radian\per\metre\squared} on the west side; right ascension increases to the left, as on the sky.}
+  \label{fig:rm-map}
+\end{figure}
+
+The check is a comparison with a known input. Because the simulated cube has a known gradient, the figure can be checked for direction, sign and scale: east must be on the left, negative rotation measures must be blue, and the colour scale must span the simulated range.
+
+% ------------------------------------------------------------------
+\section{The software ecosystem and invented APIs}
+\label{sec:ecosystem}
+
+Radio astronomy has an established Python ecosystem: \texttt{astropy} for units, coordinates, FITS files and WCS; \texttt{spectral-cube} and \texttt{radio-beam} for spectral cubes and beams; \texttt{python-casacore} for measurement sets; and dedicated packages for RM synthesis, among them the RM-Tools package of the CIRADA project. The size of this ecosystem has a consequence for AI tools. Widely used functions of \texttt{numpy} and \texttt{astropy} appear in a great deal of training data and are usually written correctly. Specialised packages appear rarely, and for them a model is more likely to produce a function, a keyword argument or a module path that does not exist, or that existed in an older version. Such an invented API is written in the same fluent style as a real one, and the only test is to run it, or to look it up.
+
+Three practices limit the problem. Before writing new code, ask whether an established package already provides the function: a tested implementation in a widely used package is usually preferable to a newly generated one, and a model can help to find it but its answer must be checked against the package's documentation. When a specialised package is used, paste the relevant documentation into the request (Section~2.4). And treat any function, parameter or module that is unfamiliar as unverified until it has been found in the documentation of the installed version.
+
+\begin{furtherdetail}{independent implementations as a validation tool}
+Two implementations of the same method, written independently, rarely contain the same error unless they share the misunderstanding that causes it. Comparing them on the same input is therefore a strong test, and AI tools make the second implementation cheap. Three conditions make the comparison meaningful. The implementations must be independent in the relevant sense: two versions generated from the same prompt, or one translated from the other, share their assumptions, which is the weakness of the legacy test above. They must be compared on inputs that exercise the difficult cases, here flagged channels, non-uniform weights and Faraday depths near $|\phi_{\max}|$. And their agreement must be judged against a tolerance derived from the expected numerical differences, not chosen until the comparison passes. An established package, such as RM-Tools for RM synthesis, is the most independent second implementation available, but it may follow different conventions, which must be reconciled before the comparison: its sign of $\phi$, its choice of $\lsqz$ and its normalisation of the FDF. A disagreement found this way is not automatically an error in the new code; it is a difference whose cause must be found.
+\end{furtherdetail}
+
+\begin{checklist}
+\begin{itemize}
+  \item What is the source of truth for this code, and how will the code be checked against it?
+  \item For an equation: is there a term-by-term table, and an analytical special case to test against?
+  \item For a paper: was the excerpt supplied, are the equations cited in the code, and are convention differences and missing information listed?
+  \item For pseudocode: is every deviation marked and justified?
+  \item For an extension: does the diff contain only the requested change, and do the existing tests pass unchanged?
+  \item For a translation: are index order, precision, integer division and loop bounds handled, and is the comparison made against output of the original program?
+  \item For a figure: are orientation, coordinates, colour map and units specified and checked against a known input?
+  \item Has every library function and parameter been found in the documentation of the installed version?
+\end{itemize}
+\end{checklist}

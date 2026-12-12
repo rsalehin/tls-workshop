@@ -24,6 +24,11 @@ CODE = NOTES / "code"
 FILES = [
     "examples/buggy/broadcast_error.py",
     "examples/buggy/unit_errors.py",
+    "AGENTS.md",
+    "examples/legacy/rmsynth.pro",
+    "examples/legacy/translated.py",
+    "scripts/plot_results.py",
+    "tests/test_legacy_translation.py",
 ]
 
 # Single functions shown in the notes: (file, function name).
@@ -40,6 +45,8 @@ EXCERPTS = [
     ("rmpipe/conversions.py", "polarization_angle"),
     ("rmpipe/rmsynth.py", "rmsynth_1d"),
     ("rmpipe/rmsynth.py", "intrinsic_angle"),
+    ("rmpipe/rmsynth.py", "rmsf"),
+    ("rmpipe/rmsynth.py", "rmsynth_parameters"),
 ]
 
 # Program output quoted in the notes: (name, command run from the repo root).
@@ -47,7 +54,11 @@ OUTPUTS = [
     ("demo_symptoms", [sys.executable, "examples/buggy/demo_symptoms.py"]),
     ("broadcast_error", [sys.executable, "examples/buggy/broadcast_error.py"]),
     ("unit_errors", [sys.executable, "examples/buggy/unit_errors.py"]),
+    ("plot_results", [sys.executable, "scripts/plot_results.py"]),
 ]
+
+# Images written by the commands above and shown in the notes.
+IMAGES = ["output/fdf.png", "output/rm_map.png"]
 
 
 def extract_function(path: pathlib.Path, name: str) -> str:
@@ -85,6 +96,8 @@ def main() -> None:
     fig_dst.mkdir(exist_ok=True)
     for pdf in (ROOT / "figures").glob("*.pdf"):
         shutil.copy(pdf, fig_dst / pdf.name)
+    for rel in IMAGES:
+        shutil.copy(ROOT / rel, fig_dst / f"out-{pathlib.Path(rel).name}")
     print(
         f"synced {len(FILES)} files, {len(EXCERPTS)} excerpts, "
         f"{len(OUTPUTS)} outputs"

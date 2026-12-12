@@ -1,0 +1,2 @@
+RMSF FWHM ~ 51.4 rad/m^2, max scale ~ 139.8, |phi|max ~ 1238
+wrote output/fdf.png output/rm_map.png

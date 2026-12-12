@@ -125,6 +125,11 @@
   title={\sffamily\footnotesize\color{tlsmuted}#2},
   attach title to upper={\par\vspace{2pt}}}
 
+% codeblock environment: short code that is not a repository file
+% (illustrations, generated answers); shown with the caption line #1
+\newtcblisting{codeblock}[1]{tlscode, unbreakable,
+  listing options={style=py}, title={\ttfamily\footnotesize #1}}
+
 % prompt environment: a prompt template, shown verbatim
 \newtcblisting{prompt}[1]{tlsbase, listing engine=listings, listing only,
   listing options={style=prompt}, colback=white,
@@ -160,3 +165,8 @@
 \DeclareUrlCommand\repo{\urlstyle{tt}}
 \newcommand{\lsq}{\lambda^{2}}
 \newcommand{\lsqz}{\lambda^{2}_{0}}
+% Chapter 0 exists in these notes: number its floats and equations 0.1, 0.2
+% (the report class omits the prefix when the chapter number is 0).
+\renewcommand{\thefigure}{\thechapter.\arabic{figure}}
+\renewcommand{\thetable}{\thechapter.\arabic{table}}
+\renewcommand{\theequation}{\thechapter.\arabic{equation}}

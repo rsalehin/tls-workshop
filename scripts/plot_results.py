@@ -36,7 +36,7 @@ rm, amp = peak_rm(phi, fdf)
 
 fig, ax = plt.subplots(figsize=(7, 3.5))
 ax.plot(phi, np.abs(rmsf(l2, phi)), color="0.6", lw=1, label="|RMSF|")
-ax.plot(phi, np.abs(fdf), color="C0", lw=1.5, label="|F(φ)|")
+ax.plot(phi, np.abs(fdf), color="C0", lw=1.5, label=r"|F($\phi$)|")
 ax.axvline(
     rm, color="C3", ls="--", lw=1, label=f"peak {rm:.1f} rad m$^{{-2}}$"
 )
