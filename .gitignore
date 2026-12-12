@@ -30,6 +30,6 @@ notes/main.pdf
 .vscode/
 
 # Never commit observational data or credentials
-data/
+/data/
 *.env
 .env*
