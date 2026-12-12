@@ -13,12 +13,15 @@ The repository contains a small radio-astronomy pipeline, written to be read, br
 | `examples/buggy/` | Functions with planted errors, and scripts that show their symptoms (notes, Chapter 4) |
 | `examples/legacy/` | An IDL routine and its Python translation (Chapter 3) |
 | `examples/profiling/` | Loop and vectorised versions with a benchmark (Chapter 6) |
+| `examples/statistics/` | Measured RM scatter against two predictions (Chapter 5) |
+| `examples/mutation/` | Mutations of `peak_rm` and tests that check nothing (Chapter 5) |
+| `examples/agentic/` | An agent's diff for review, and noise estimated from FDF wings (Chapter 7) |
 | `solutions/` | Reference solution for the agent demonstration (Chapter 7) |
 | `prompts/` | Prompt templates, organised by workshop section ([index](prompts/README.md)) |
 | `skills/` | Skills for AI coding agents: general, astronomy, radio astronomy ([index](skills/README.md)) |
 | `notes/` | LaTeX source of the lecture notes |
 | `figures/` | The shared figure set (SVG and PDF) |
-| `scripts/` | Figures, regression reference, example Slurm script |
+| `scripts/` | Data figures of the notes, FDF and RM-map figures, regression reference, example Slurm script |
 | `AGENTS.md` | Instructions for AI coding agents working in this repository |
 
 ## Installation
@@ -40,6 +43,7 @@ python -m pytest -q                         # full test suite
 python -m pytest -q -m "not slow"           # without the statistical tests
 python examples/buggy/demo_symptoms.py      # the planted errors and their symptoms
 python examples/profiling/benchmark.py      # loop vs vectorised RM synthesis
+python scripts/make_figures.py              # data figures of the notes in figures/
 python scripts/plot_results.py              # FDF figure and RM map in output/
 python -m rmpipe.pipeline Q.fits U.fits out/prefix --phi-max 1000 --dphi 1
 ```
