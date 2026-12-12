@@ -4,7 +4,6 @@ The expected values are produced by peak_rm itself or only shapes are checked,
 so no mutation of peak_rm can make these tests fail.
 """
 
-
 from rmpipe import peak_rm, rmsynth_1d, simulate_faraday_thin
 
 

@@ -73,8 +73,8 @@ def test_frequencies_on_fourth_axis():
 
 
 def test_written_map_has_cube_sky_coordinates(tmp_path):
-    for hdr in (header_3d(), header_casa()):
-        path = tmp_path / "map.fits"
+    for k, hdr in enumerate((header_3d(), header_casa())):
+        path = tmp_path / f"map{k}.fits"  # new file: no overwrite needed
         cand.write_map(path, np.zeros((NY, NX)), hdr)
         with fits.open(path) as hdul:
             h = hdul[0].header

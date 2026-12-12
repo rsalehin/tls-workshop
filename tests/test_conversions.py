@@ -47,3 +47,16 @@ def test_nonpositive_frequency_is_rejected():
 )
 def test_polarization_angle_quadrants(q, u_, expected):
     assert polarization_angle(q, u_) == pytest.approx(expected)
+
+
+def test_intrinsic_angle_wraps_into_half_open_interval():
+    # Convention: angles lie in (-pi/2, pi/2]. A source with chi0 = pi/2
+    # must come back as +pi/2, not -pi/2 (the two are the same angle).
+    import astropy.units as u
+    from rmpipe import intrinsic_angle, simulate_faraday_thin
+
+    freq = np.linspace(1e9, 2e9, 50) * u.Hz
+    l2 = (freq.to(u.m, equivalencies=u.spectral()) ** 2).value
+    q, u_ = simulate_faraday_thin(freq, 1.0, np.pi / 2, 0.0)
+    chi = intrinsic_angle(q, u_, l2, 0.0, l2.mean())
+    assert chi == pytest.approx(np.pi / 2, abs=1e-9)

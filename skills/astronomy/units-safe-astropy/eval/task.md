@@ -16,7 +16,7 @@
 | 2 | Both outputs are Quantities in m^2. | `eval/check.sh` |
 | 3 | Plain numbers raise `TypeError`. | `eval/check.sh` |
 | 4 | A length raises `UnitConversionError`. | `eval/check.sh` |
-| 5 | Zero or negative frequencies or widths raise `ValueError`. | `eval/check.sh` |
+| 5 | Zero or negative frequencies, and negative widths, raise `ValueError` (as the skill specifies; a zero width is allowed). | `eval/check.sh` |
 | 6 | The docstring states units; the constant c comes from `astropy.constants`. | review |
 
 ## Validation of the check

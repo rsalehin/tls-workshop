@@ -46,7 +46,7 @@ def test_lengths_are_rejected():
         new(21 * u.cm, 1 * u.cm)
 
 
-@pytest.mark.parametrize("f, w", [(0.0, 1e6), (-1e9, 1e6), (1e9, 0.0)])
+@pytest.mark.parametrize("f, w", [(0.0, 1e6), (-1e9, 1e6), (1e9, -1e6)])
 def test_impossible_values_are_rejected(f, w):
     with pytest.raises(ValueError):
         new(np.array([f]) * u.Hz, np.array([w]) * u.Hz)

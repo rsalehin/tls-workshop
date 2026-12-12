@@ -59,4 +59,4 @@ through the peak and its two neighbours; no extrapolation at the grid edges.
 Propose five mutations, covering at least three different kinds.
 ```
 
-Two of the mutations used in the workshop are in `skills/general/ground-truth-testing/eval/mutations.json`: removing the interpolation, and reversing the sign of the interpolation offset. The kernel-sign mutation shown in the notes is caught by six tests of the repository's suite.
+Two of the mutations used in the workshop are in `skills/general/ground-truth-testing/eval/mutations.json`: removing the interpolation, and reversing the sign of the interpolation offset. Flipping the kernel sign in `rmsynth_1d` (the mutation shown in the notes) makes seven of the repository's fast tests fail.

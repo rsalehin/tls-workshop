@@ -219,7 +219,7 @@ def intrinsic_angle(q, u_, lambda_sq, rm, lambda0_sq, weights=None):
     ) / np.sum(w[valid])
     chi0 = 0.5 * np.angle(f) - rm * lambda0_sq
     # Angles are defined modulo pi: wrap into (-pi/2, pi/2].
-    return (chi0 + np.pi / 2) % np.pi - np.pi / 2
+    return np.pi / 2 - np.mod(np.pi / 2 - chi0, np.pi)
 
 
 def fdf_noise(sigma_qu, weights):

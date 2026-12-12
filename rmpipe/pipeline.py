@@ -41,7 +41,7 @@ def process_cube(q, u_, lambda_sq, phi, rows_per_block=16):
         with np.errstate(invalid="ignore", divide="ignore"):
             f_at_rm = (p * phase).sum(axis=0) / valid.sum(axis=0)
         chi = 0.5 * np.angle(f_at_rm) - rm * l0
-        chi = (chi + np.pi / 2) % np.pi - np.pi / 2
+        chi = np.pi / 2 - np.mod(np.pi / 2 - chi, np.pi)
 
         rm_map[y0:y1], amp_map[y0:y1], chi_map[y0:y1] = rm, amp, chi
     return rm_map, amp_map, chi_map
